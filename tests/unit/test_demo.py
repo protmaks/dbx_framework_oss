@@ -356,7 +356,7 @@ CHECKS = {
                        "test_every_model_notebook_is_run_by_the_src_job_of_its_bronze_source"],
     "test_notebook_log.py": ["test_every_notebook_of_catalog_is_wrapped_by_its_log_tasks",
                              "test_notebooks_of_catalog_do_not_write_the_load_log",
-                             "test_every_lnd_load_is_wrapped_by_its_log_tasks"],
+                             "test_every_load_is_wrapped_by_its_log_tasks"],
     "test_owners.py": ["test_every_job_is_owned_by_the_system_account",
                        "test_jobs_run_as_the_system_account_and_dev_has_one"],
     "test_plugins.py": ["test_shipped_plugins_load_in_every_environment"],

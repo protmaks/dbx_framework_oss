@@ -11,6 +11,7 @@
   - [Email](dbx_framework/email.md): build HTML messages and send attachments.
   - [Complete report example](dbx_framework/email_excel.md): export tables and email the workbook.
 - [Data quality](../dq/README.md): configure checks for Bronze, Silver and Gold tables.
+- [Parts of the framework in another project](../examples/README.md): use the reader or the SQL checks on their own.
 - [Branch protection](github/branch_protection.md): block merges to `main` when the tests fail.
 
 ## Reference material

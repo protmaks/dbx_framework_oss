@@ -1,0 +1,3 @@
+# The framework from this repository, with the libraries of its Snowflake reader. In a project of its own:
+# dbx-framework[snowflake] @ git+https://<address of the repository>
+../..[snowflake]

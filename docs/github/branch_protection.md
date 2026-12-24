@@ -21,7 +21,8 @@ the result: the merge is blocked by a ruleset in the repository settings, which 
 5. Turn on **Require a pull request before merging** and set **Required approvals** to 0. Authors cannot approve their
    own pull request, so 1 needs a second person.
 6. Turn on **Require status checks to pass** and add the check `pytest` with the source GitHub Actions. This is the name
-   of the job, not of the workflow (`tests`).
+   of the job, not of the workflow (`tests`). Add `standalone_reader` and `standalone_validator` the same way: they test
+   the [examples](../../examples/README.md).
 7. Keep **Restrict deletions** and **Block force pushes** on.
 8. Press **Create**.
 

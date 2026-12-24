@@ -32,7 +32,7 @@ CHECKS = {
     "test_load_entrypoints.py": ["test_shipped_load_tasks_are_valid", "test_every_flow_has_its_own_checkpoint",
                                  "test_job_files_are_named_after_their_key_and_names_show_the_action"],
     "test_models.py": ["test_every_model_notebook_is_run_by_the_src_job_of_its_bronze_source"],
-    "test_notebook_log.py": ["test_every_lnd_load_is_wrapped_by_its_log_tasks",
+    "test_notebook_log.py": ["test_every_load_is_wrapped_by_its_log_tasks",
                              "test_every_notebook_of_catalog_is_wrapped_by_its_log_tasks",
                              "test_notebooks_of_catalog_do_not_write_the_load_log"],
     "test_owners.py": ["test_every_job_is_owned_by_the_system_account"],

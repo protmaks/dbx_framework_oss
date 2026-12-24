@@ -1,0 +1,5 @@
+# The framework from this repository; its SQL checks need no library. In a project of its own:
+# dbx-framework @ git+https://<address of the repository>
+../..
+# Only to run on your machine: Databricks has its own pyspark, do not install this file there.
+pyspark==3.5.*

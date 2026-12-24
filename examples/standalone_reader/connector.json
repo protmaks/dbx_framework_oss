@@ -1,0 +1,13 @@
+{
+  "type": "snowflake_spark",
+  "sf_url": "demo.example.com",
+  "sf_account": "demo-account",
+  "sf_warehouse": "DEMO_WH",
+  "database": "DEMODB",
+  "secret_scope": "demo-scope",
+  "key_vault": {
+    "user": "snowflake-user",
+    "private_key": "snowflake-private-key",
+    "private_key_password": "snowflake-private-key-password"
+  }
+}

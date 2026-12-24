@@ -1,0 +1,28 @@
+# Lets another project install parts of the framework with pip. The jobs of this project do not use it: they run the files
+# of the bundle.
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dbx-framework"
+version = "0.0.2"
+description = "Reusable parts of a Databricks data framework: source readers, loaders and data quality checks"
+# Databricks Runtime 15.4, the version the tests run on.
+requires-python = ">=3.11"
+# pyspark is not listed: the runtime has its own, and a second one from PyPI would replace it.
+dependencies = []
+
+[project.optional-dependencies]
+# The same as libraries in dbx_framework/plugins/snowflake/plugin.json.
+snowflake = ["cryptography>=42.0"]
+
+[tool.setuptools.packages.find]
+include = ["dbx_framework*"]
+
+[tool.setuptools.package-data]
+"*" = ["*.json", "*.sql", "*.tmpl"]
+
+[tool.pytest.ini_options]
+# The tests in examples/ need an environment of their own: examples/README.md.
+testpaths = ["tests"]

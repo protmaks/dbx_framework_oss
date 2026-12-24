@@ -1,12 +1,13 @@
 """The _load_log rows of the notebooks of catalog/ (dbx_framework/notebook_log.py) and the job tasks that write them."""
 from collections import defaultdict
 from datetime import datetime, timezone
+import json
 import re
 
 import pytest
 
 from dbx_framework import notebook_log as nl
-from dbx_framework.observability import NOTEBOOK_STEPS, notebook_record
+from dbx_framework.observability import NOTEBOOK_STEPS, SRC_LND, LND_BRONZE, notebook_record
 from tests.conftest import ROOT, job_tasks
 
 
@@ -103,32 +104,47 @@ def test_a_loader_task_names_its_table_instead_of_a_notebook():
             nl.parse_args(["--status", "RUNNING", "--step", "src_lnd", "--catalog", "c", "--run-id", "1", *wrong])
 
 
-LND_LOADER = "dbx_framework/loads/snowflake_to_table_history.py"
+LOADS = "/dbx_framework/loads/"
+FILE = "${workspace.file_path}/"
 
 
-def test_every_lnd_load_is_wrapped_by_its_log_tasks():
-    """__log_lnd_RUNNING before the Landing loader task, __log_lnd_SUCCESS and _FAILED after it, and Bronze after SUCCESS.
-    A project may have no such load; test_onboarding_checks.py runs this rule on a made job."""
+def test_every_load_is_wrapped_by_its_log_tasks():
+    """__log_<name>_RUNNING before the task of any loader of dbx_framework/loads, __log_<name>_SUCCESS and _FAILED after
+    it, <name> = the layer of its table (lnd, bronze), and Bronze after the SUCCESS of Landing. The log tasks name the
+    dataset and the step the loader itself writes, otherwise they would not find its row.
+    A project may have no load of a kind: test_onboarding_checks.py and test_demo.py run this rule on other jobs."""
     pytest.importorskip("yaml")
     jobs = defaultdict(dict)
     for path, task in job_tasks():
         jobs[path][task["task_key"]] = task
     for path, tasks in jobs.items():
         for key, task in tasks.items():
-            if not task.get("spark_python_task", {}).get("python_file", "").endswith(LND_LOADER):
+            python_file = task.get("spark_python_task", {}).get("python_file", "")
+            if LOADS not in python_file:
                 continue
-            assert task["depends_on"] == [{"task_key": "__log_lnd_RUNNING"}], (path, key)
-            dataset = key.replace("__", ".", 1)  # the key is <schema>__<table>
+            loader = python_file.split(LOADS)[1].removesuffix(".py")
+            step = LND_BRONZE if loader == "table_to_table" else SRC_LND
+            config = json.loads((ROOT / options(task)["--config"].removeprefix(FILE)).read_text(encoding="utf-8"))
+            if loader == "snowflake_to_volume":  # writes files, its row names the source table
+                dataset, name = config["source_table"], "volume"
+            else:
+                dataset = config["target_table"]
+                name = dataset.split("_")[0]
+                assert key == dataset.replace(".", "__"), (path, key)
+            before, *after = (f"__log_{name}_{status}" for status in RUN_IF)
+            assert task.get("depends_on") == [{"task_key": before}], f"{path}: {key} must depend on {before} only"
+            found = [k for k, t in tasks.items() if {"task_key": key} in t.get("depends_on", [])]
+            assert sorted(found) == sorted(after), f"{path}: only {after} depend on {key}, the next step on SUCCESS"
             for status, run_if in RUN_IF.items():
-                log_task = tasks[f"__log_lnd_{status}"]
-                assert is_log_task(log_task) and log_task.get("run_if") == run_if, (path, status)
+                log_task = tasks[f"__log_{name}_{status}"]
+                assert is_log_task(log_task) and log_task.get("run_if") == run_if, (path, key, status)
                 args = options(log_task)
                 assert (args["--loader"], args["--dataset"], args["--step"], args["--status"]) == \
-                    ("snowflake_to_table_history", dataset, "src_lnd", status), (path, status)
+                    (loader, dataset, step, status), (path, key, status)
+                assert (args["--catalog"], args["--run-id"]) == \
+                    (options(task)["--catalog"], options(task)["--run-id"]), (path, key, status)
                 if status != nl.RUNNING:
-                    assert log_task["depends_on"] == [{"task_key": key}], (path, status)
-                    assert args["--task-run-id"] == f"{{{{tasks.{key}.run_id}}}}", (path, status)
-            after = [k for k, t in tasks.items() if {"task_key": key} in t.get("depends_on", [])]
-            assert sorted(after) == ["__log_lnd_FAILED", "__log_lnd_SUCCESS"], (path, after)
-            if "__log_bronze_RUNNING" in tasks:
+                    assert log_task["depends_on"] == [{"task_key": key}], (path, key, status)
+                    assert args["--task-run-id"] == f"{{{{tasks.{key}.run_id}}}}", (path, key, status)
+            if name == "lnd" and "__log_bronze_RUNNING" in tasks:
                 assert tasks["__log_bronze_RUNNING"]["depends_on"] == [{"task_key": "__log_lnd_SUCCESS"}], path

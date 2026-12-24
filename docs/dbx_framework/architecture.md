@@ -245,6 +245,43 @@ each step:  log RUNNING -> the step -> log SUCCESS or FAILED
   it failed, a separate task can. The notebook only returns its numbers.
 - **Jobs belong to a system account,** not to the person who deployed them.
 
+### The interface of a step
+
+A job only decides when a step runs, on what compute and after which step. What the step does is in `dbx_framework/` and
+`catalog/`, and it gets everything it needs from outside as plain values:
+
+| Step | What runs | What it gets |
+|---|---|---|
+| loader | `dbx_framework/loads/<loader>.py` | `--config`, `--catalog`, `--run-id`; a loader of a database also `--connector-config` |
+| notebook | `catalog/<layer>/<schema>/<object>/<object>.py` | parameters: `catalog` and its own ones, such as `materialization` or `from_date` |
+
+A step gives back two things: it succeeds or fails, and its row in `_load_log` says what it did. A loader writes the
+numbers into the row itself, a notebook returns them with `dbutils.notebook.exit`.
+
+The log tasks are commands of the same kind, for a loader and for a notebook:
+
+```text
+notebook_log.py --status RUNNING                        before the step
+notebook_log.py --status SUCCESS --task-run-id <id>     after the step, if it succeeded
+notebook_log.py --status FAILED  --task-run-id <id>     after the step, if it failed
+
+each with:  --loader <loader> --dataset <schema>.<table>   or   --notebook <path of the notebook>
+            --step <step> --catalog <catalog> --run-id <run id>
+```
+
+- **`--run-id`** is any text that is unique for a run. The step and its log tasks get the same one, this is how they
+  find one row.
+- **`--task-run-id`** is the Databricks run id of the task of the step. The outcome of the step is read by it.
+- **The next step depends on the SUCCESS task,** not on the step itself.
+
+The expressions of Databricks Jobs (`{{job.run_id}}`, `{{tasks.<task>.run_id}}`, `run_if`) and the schedule are only in
+`orchestration/`. Another scheduler that starts the steps on Databricks has to run the same commands in the same order
+and fill in its own values; the loaders, the notebooks and their configs stay as they are. Only Databricks Jobs are
+shipped and tested.
+
+`tests/unit/test_notebook_log.py` checks every job: a loader or a notebook of `catalog/` without its log tasks, or with
+wrong ones, fails the tests.
+
 ## Logs and service tables
 
 | Table in `dbx_framework` | One row is |
