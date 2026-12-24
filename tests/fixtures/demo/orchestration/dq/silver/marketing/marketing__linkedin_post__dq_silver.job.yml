@@ -1,0 +1,42 @@
+resources:
+  jobs:
+    marketing__linkedin_post__dq_silver:
+      name: "marketing__linkedin_post - [dq_silver]"
+      tags:
+        type: dq
+        entity: linkedin_post
+        layers: silver
+        dq_engine: sql
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # DQ of silver_marketing.linkedin_post: every dq/silver_marketing/linkedin_post/*.sql is one check (dq/README.md); a
+      # new check file in that folder needs no change here. The results go to _dq_results / _dq_issues (dq_type SQL).
+      # Fails when an error check failed.
+      # Daily at 07:30, after linkedin__post_analytics - [src_lnd_bronze_silver] (07:00).
+      schedule:
+        quartz_cron_expression: "0 30 7 * * ?"
+        timezone_id: UTC
+        pause_status: ${var.schedule_pause_status}
+      # Serverless: Spark SQL only, no library.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+      tasks:
+        - task_key: run_dq
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../../dbx_framework/dq/sql/run_dq.py
+            parameters:
+              - --checks
+              - ${workspace.file_path}/dq/silver_marketing/linkedin_post
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"

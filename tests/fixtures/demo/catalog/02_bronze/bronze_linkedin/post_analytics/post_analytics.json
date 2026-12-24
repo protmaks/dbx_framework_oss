@@ -1,0 +1,11 @@
+{
+  "loader": "table_to_table",
+  "source_table": "lnd_linkedin.post_analytics",
+  "target_table": "bronze_linkedin.post_analytics",
+  "contract": [
+    {"name": "row_number", "type": "integer", "nullable": false},
+    {"name": "column_a", "type": "string"},
+    {"name": "column_b", "type": "string"},
+    {"name": "column_c", "type": "string"}
+  ]
+}

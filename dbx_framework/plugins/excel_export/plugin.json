@@ -1,0 +1,7 @@
+{
+  "name": "excel_export",
+  "version": "1.0.0",
+  "kind": "exporter",
+  "requires": [],
+  "libraries": ["openpyxl>=3.1,<4"]
+}

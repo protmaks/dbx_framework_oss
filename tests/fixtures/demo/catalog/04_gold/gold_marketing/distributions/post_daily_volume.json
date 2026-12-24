@@ -1,0 +1,11 @@
+{
+  "product": "Marketing",
+  "display_name": "post_daily",
+  "frequency": "Daily",
+  "job_key": "marketing__post_daily__distribution_volume",
+  "source_table": "gold_marketing.post_daily",
+  "row_key": "post_id",
+  "reporting_date": "last_pending_day",
+  "timezone": "UTC",
+  "file_name": "LinkedIn_posts_{date:%Y%m%d_%H%M%S}.xlsx"
+}

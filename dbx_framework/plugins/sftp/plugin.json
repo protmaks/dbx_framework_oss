@@ -1,0 +1,8 @@
+{
+  "name": "sftp",
+  "version": "1.0.0",
+  "kind": "channel",
+  "requires": [],
+  "libraries": ["paramiko==5.1.0"],
+  "config": ["host", "port", "username", "remote_dir", "secret_scope", "password_secret", "host_key_secret"]
+}

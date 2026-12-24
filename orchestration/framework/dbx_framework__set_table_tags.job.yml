@@ -1,0 +1,35 @@
+resources:
+  jobs:
+    dbx_framework__set_table_tags:
+      name: "_dbx_framework - [set_table_tags]"
+      tags:
+        type: framework
+        entity: set_table_tags
+        layers: lnd,bronze,silver,gold
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # Copies schema tags to tables that lack them (new tables appear after their first load); a run without new
+      # tables alters nothing. Run it by hand to tag a new table right away.
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"
+        timezone_id: ${var.dq_timezone}
+        pause_status: ${var.schedule_pause_status}
+      # Serverless: only spark.sql, starts in seconds.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+      tasks:
+        - task_key: set_table_tags
+          environment_key: default
+          spark_python_task:
+            python_file: ../../dbx_framework/tags.py
+            parameters:
+              - --catalog
+              - ${var.catalog}

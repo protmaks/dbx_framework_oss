@@ -1,0 +1,12 @@
+{
+  "name": "email",
+  "version": "1.0.0",
+  "kind": "channel",
+  "requires": [],
+  "libraries": [],
+  "settings": {
+    "required": ["smtp_server", "smtp_port", "starttls", "use_ssl"],
+    "optional": ["secret_scope", "username_secret", "password_secret"]
+  },
+  "config": ["sender", "to", "cc", "subject", "title", "body"]
+}

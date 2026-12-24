@@ -1,0 +1,38 @@
+resources:
+  jobs:
+    dbx_framework__external_lineage:
+      name: "_dbx_framework - [external_lineage]"
+      tags:
+        type: framework
+        entity: external_lineage
+        layers: src,lnd
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # Registers the source table of every Landing config in UC external lineage (dbx_framework/lineage.py). Idempotent;
+      # daily, so a Landing table gets its source after its first load. Run it by hand after adding a source table.
+      # The run identity needs CREATE EXTERNAL METADATA on the metastore.
+      schedule:
+        quartz_cron_expression: "0 30 6 * * ?"
+        timezone_id: ${var.dq_timezone}
+        pause_status: ${var.schedule_pause_status}
+      # Serverless: only REST calls and spark.catalog, no libraries.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+      tasks:
+        - task_key: external_lineage
+          environment_key: default
+          spark_python_task:
+            python_file: ../../dbx_framework/lineage.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --connector-env
+              - ${var.connector_env}

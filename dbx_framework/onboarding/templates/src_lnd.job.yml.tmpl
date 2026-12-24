@@ -1,0 +1,106 @@
+# Generated from the onboarding workbook of <source> (dbx_framework/onboarding): change the row there, not this file.
+resources:
+  jobs:
+    <source>__<entity>__<action>:
+      name: "<source>__<entity> - [<action>]"
+      tags:
+        type: <action>
+        source: <source>
+        entity: <entity>
+        layers: <layers>
+      max_concurrent_runs: 1
+      timeout_seconds: <timeout_seconds>
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # When: the column schedule of the onboarding workbook.
+      schedule:
+        quartz_cron_expression: "<schedule>"
+        timezone_id: <schedule_timezone>
+        pause_status: ${var.schedule_pause_status}
+      job_clusters:
+        - job_cluster_key: file_loading
+          new_cluster: ${var.<cluster>}
+      tasks:
+        # The __log_lnd_* tasks wrap the Landing load (dbx_framework/notebook_log.py, --loader): RUNNING before it, so the
+        # load is visible from the start; SUCCESS or FAILED after it replace the row only if the loader left it RUNNING
+        # (it writes its own outcome with the window and row counts, unless it failed before that or its cluster died).
+        - task_key: __log_lnd_RUNNING
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - RUNNING
+              - --loader
+              - <loader>
+              - --dataset
+              - lnd_<source>.<entity>
+              - --step
+              - src_lnd
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        - task_key: lnd_<source>__<entity>
+          depends_on:
+            - task_key: __log_lnd_RUNNING
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/loads/<loader>.py
+            parameters:
+              - --config
+              - ${workspace.file_path}/<lnd_config>
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --connector-config
+              - ${workspace.file_path}/config/${var.connector_env}/connectors/<connector>
+        - task_key: __log_lnd_SUCCESS
+          depends_on:
+            - task_key: lnd_<source>__<entity>
+          run_if: ALL_SUCCESS
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - SUCCESS
+              - --loader
+              - <loader>
+              - --dataset
+              - lnd_<source>.<entity>
+              - --step
+              - src_lnd
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.lnd_<source>__<entity>.run_id}}"
+        - task_key: __log_lnd_FAILED
+          depends_on:
+            - task_key: lnd_<source>__<entity>
+          run_if: AT_LEAST_ONE_FAILED
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - FAILED
+              - --loader
+              - <loader>
+              - --dataset
+              - lnd_<source>.<entity>
+              - --step
+              - src_lnd
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.lnd_<source>__<entity>.run_id}}"

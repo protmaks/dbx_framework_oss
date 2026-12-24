@@ -1,0 +1,10 @@
+variables:
+  # A job cluster spec cannot hold libraries, so every DQ task attaches this list. DQ reads Snowflake, so it runs on
+  # ${var.single_d16_snowflake_run_15_4_LTS}.
+  # Pinned: DQX is a Databricks Labs project and changes its API between minor versions.
+  dqx_libraries:
+    description: Libraries of every DQ task.
+    type: complex
+    default:
+      - pypi:
+          package: databricks-labs-dqx==0.16.0

@@ -1,0 +1,8 @@
+{
+  "name": "volume",
+  "version": "1.0.0",
+  "kind": "channel",
+  "requires": [],
+  "libraries": [],
+  "config": ["volume_folder"]
+}

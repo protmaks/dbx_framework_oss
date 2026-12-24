@@ -1,0 +1,7 @@
+{
+  "name": "dqx",
+  "version": "1.0.0",
+  "kind": "quality",
+  "requires": [],
+  "libraries": ["databricks-labs-dqx==0.16.0"]
+}

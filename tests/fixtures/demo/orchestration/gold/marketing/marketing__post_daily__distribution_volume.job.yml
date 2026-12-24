@@ -1,0 +1,43 @@
+resources:
+  jobs:
+    marketing__post_daily__distribution_volume:
+      name: "marketing__post_daily - [distribution_volume]"
+      tags:
+        type: distribution
+        source: linkedin
+        entity: post_daily
+        layers: gold
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # Daily at 09:00, after marketing - [gold] (08:00): writes the pending rows to an Excel file in the Volume
+      # dbx_framework.distribution and stamps their _sent_at. A run without pending rows writes a file with the header only.
+      schedule:
+        quartz_cron_expression: "0 0 9 * * ?"
+        timezone_id: UTC
+        pause_status: ${var.schedule_pause_status}
+      # Serverless. openpyxl writes the file; the same version is in dbx_framework/plugins/excel_export/plugin.json.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - openpyxl>=3.1,<4
+      tasks:
+        - task_key: gold_marketing__post_daily__distribution_volume
+          environment_key: default
+          notebook_task:
+            notebook_path: ../../../dbx_framework/run_distribution.py
+            base_parameters:
+              catalog: ${var.catalog}
+              env: ${var.connector_env}
+              config: catalog/04_gold/gold_marketing/distributions/post_daily_volume.json
+              delivery_mode: volume
+              volume_folder: /Volumes/${var.catalog}/dbx_framework/distribution
+              job_name: "{{job.name}}"
+              run_id: "{{job.run_id}}"

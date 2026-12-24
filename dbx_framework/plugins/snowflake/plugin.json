@@ -1,0 +1,7 @@
+{
+  "name": "snowflake",
+  "version": "1.0.0",
+  "kind": "source",
+  "requires": [],
+  "libraries": ["cryptography>=42.0"]
+}

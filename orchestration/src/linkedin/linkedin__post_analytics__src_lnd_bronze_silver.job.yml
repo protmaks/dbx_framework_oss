@@ -1,0 +1,253 @@
+resources:
+  jobs:
+    linkedin__post_analytics__src_lnd_bronze_silver:
+      name: "linkedin__post_analytics - [src_lnd_bronze_silver]"
+      tags:
+        type: src_lnd_bronze_silver
+        source: linkedin
+        entity: post_analytics
+        layers: src,lnd,bronze,silver
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # Daily at 07:00, first of the example: the DQ of Silver (07:30), Gold (08:00) and the distribution (09:00) follow.
+      # It loads the files that landed since the previous run; without new files it changes nothing.
+      schedule:
+        quartz_cron_expression: "0 0 7 * * ?"
+        timezone_id: UTC
+        pause_status: ${var.schedule_pause_status}
+      # Serverless. openpyxl reads the files; the same version is in dbx_framework/excel_functions.py.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+            dependencies:
+              - openpyxl>=3.1,<4
+      tasks:
+        # The __log_* tasks wrap every step (dbx_framework/notebook_log.py): RUNNING before it, SUCCESS or FAILED after
+        # it. The two loaders write their own outcome with the row counts, so for them SUCCESS and FAILED replace the
+        # row only if the loader left it RUNNING (it failed before that or its compute died).
+        - task_key: __log_lnd_RUNNING
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - RUNNING
+              - --loader
+              - excel_to_table
+              - --dataset
+              - lnd_linkedin.post_analytics
+              - --step
+              - src_lnd
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        - task_key: lnd_linkedin__post_analytics
+          depends_on:
+            - task_key: __log_lnd_RUNNING
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/loads/excel_to_table.py
+            parameters:
+              - --config
+              - ${workspace.file_path}/catalog/01_landing/lnd_linkedin/post_analytics/post_analytics.json
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        - task_key: __log_lnd_SUCCESS
+          depends_on:
+            - task_key: lnd_linkedin__post_analytics
+          run_if: ALL_SUCCESS
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - SUCCESS
+              - --loader
+              - excel_to_table
+              - --dataset
+              - lnd_linkedin.post_analytics
+              - --step
+              - src_lnd
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.lnd_linkedin__post_analytics.run_id}}"
+        - task_key: __log_lnd_FAILED
+          depends_on:
+            - task_key: lnd_linkedin__post_analytics
+          run_if: AT_LEAST_ONE_FAILED
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - FAILED
+              - --loader
+              - excel_to_table
+              - --dataset
+              - lnd_linkedin.post_analytics
+              - --step
+              - src_lnd
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.lnd_linkedin__post_analytics.run_id}}"
+        # Runs only after a successful Landing load: checks the new rows against the contract and adds them to Bronze.
+        - task_key: __log_bronze_RUNNING
+          depends_on:
+            - task_key: __log_lnd_SUCCESS
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - RUNNING
+              - --loader
+              - table_to_table
+              - --dataset
+              - bronze_linkedin.post_analytics
+              - --step
+              - lnd_bronze
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        - task_key: bronze_linkedin__post_analytics
+          depends_on:
+            - task_key: __log_bronze_RUNNING
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/loads/table_to_table.py
+            parameters:
+              - --config
+              - ${workspace.file_path}/catalog/02_bronze/bronze_linkedin/post_analytics/post_analytics.json
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        - task_key: __log_bronze_SUCCESS
+          depends_on:
+            - task_key: bronze_linkedin__post_analytics
+          run_if: ALL_SUCCESS
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - SUCCESS
+              - --loader
+              - table_to_table
+              - --dataset
+              - bronze_linkedin.post_analytics
+              - --step
+              - lnd_bronze
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.bronze_linkedin__post_analytics.run_id}}"
+        - task_key: __log_bronze_FAILED
+          depends_on:
+            - task_key: bronze_linkedin__post_analytics
+          run_if: AT_LEAST_ONE_FAILED
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - FAILED
+              - --loader
+              - table_to_table
+              - --dataset
+              - bronze_linkedin.post_analytics
+              - --step
+              - lnd_bronze
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.bronze_linkedin__post_analytics.run_id}}"
+        # Runs only after a successful Bronze load: applies the business model silver_marketing.linkedin_post (MODEL_SQL
+        # of its notebook, dbx_framework/models.py). materialization view: recreated only when the definition changed.
+        - task_key: __log_linkedin_post_RUNNING
+          depends_on:
+            - task_key: __log_bronze_SUCCESS
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - RUNNING
+              - --notebook
+              - ${workspace.file_path}/catalog/03_silver/silver_marketing/linkedin_post/linkedin_post.py
+              - --step
+              - business_silver
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        - task_key: silver_marketing__linkedin_post
+          depends_on:
+            - task_key: __log_linkedin_post_RUNNING
+          environment_key: default
+          notebook_task:
+            notebook_path: ../../../catalog/03_silver/silver_marketing/linkedin_post/linkedin_post.py
+            base_parameters:
+              catalog: ${var.catalog}
+              materialization: view
+        - task_key: __log_linkedin_post_SUCCESS
+          depends_on:
+            - task_key: silver_marketing__linkedin_post
+          run_if: ALL_SUCCESS
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - SUCCESS
+              - --notebook
+              - ${workspace.file_path}/catalog/03_silver/silver_marketing/linkedin_post/linkedin_post.py
+              - --step
+              - business_silver
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.silver_marketing__linkedin_post.run_id}}"
+        - task_key: __log_linkedin_post_FAILED
+          depends_on:
+            - task_key: silver_marketing__linkedin_post
+          run_if: AT_LEAST_ONE_FAILED
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - FAILED
+              - --notebook
+              - ${workspace.file_path}/catalog/03_silver/silver_marketing/linkedin_post/linkedin_post.py
+              - --step
+              - business_silver
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.silver_marketing__linkedin_post.run_id}}"

@@ -1,0 +1,59 @@
+# Generated from the onboarding workbook of <source> (dbx_framework/onboarding): change the row there, not this file.
+resources:
+  jobs:
+    <source>__<entity>__dq_bronze:
+      name: "<source>__<entity> - [dq_bronze]"
+      tags:
+        type: dq
+        source: <source>
+        entity: <entity>
+        layers: bronze
+        dq_engine: dqx
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # Empty: the DQ window up to the load boundary, and the bucket of the day.
+      parameters:
+        - name: period_from
+          default: ""
+        - name: period_to
+          default: ""
+        - name: sample_bucket
+          default: ""
+      schedule:
+        quartz_cron_expression: "0 0 13 * * ?"
+        timezone_id: ${var.dq_timezone}
+        pause_status: ${var.schedule_pause_status}
+      # TEMP (dev testing): the all-purpose cluster var.dq_cluster_id is already running, so a run does not wait for a
+      # job cluster. Revert to job_clusters: [{job_cluster_key: dq, new_cluster: ${var.single_d16_snowflake_run_15_4_LTS}}]
+      # and job_cluster_key: dq on the task (TBD).
+      tasks:
+        - task_key: run_dq
+          existing_cluster_id: ${var.dq_cluster_id}
+          libraries: ${var.dqx_libraries}
+          spark_python_task:
+            python_file: ../../../../dbx_framework/dq/dqx/run_dq.py
+            parameters:
+              - --config
+              - ${workspace.file_path}/<lnd_config>
+              - --bronze-config
+              - ${workspace.file_path}/<bronze_config>
+              - --dq-config
+              - ${workspace.file_path}/<dq_config>
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --connector-config
+              - ${workspace.file_path}/config/${var.connector_env}/connectors/<connector>
+              - --period-from
+              - "{{job.parameters.period_from}}"
+              - --period-to
+              - "{{job.parameters.period_to}}"
+              - --sample-bucket
+              - "{{job.parameters.sample_bucket}}"

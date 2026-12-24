@@ -1,0 +1,78 @@
+# The example project: LinkedIn statistics from Excel files to a report in a Volume. Everything runs on serverless.
+# Before the first deploy replace the catalogs, the application IDs and the address below with your own.
+bundle:
+  name: dbx_framework
+
+include:
+  # The CLI treats "**" like "*" (exactly one folder level), so every depth is listed.
+  - orchestration/*/*.yml
+  - orchestration/*/*/*.yml
+  - orchestration/*/*/*/*.yml
+
+experimental:
+  scripts:
+    # Creates the service tables, the schemas, the Volume and the managed tables after every deploy.
+    postdeploy: databricks bundle run -t ${bundle.target} dbx_framework__ddl
+
+sync:
+  include:
+    # The DDL job reads the schedules of the distributions from the job files.
+    - orchestration/**/*.yml
+  # Not read by any job.
+  exclude:
+    - docs/**
+    - tests/**
+    - sample_data/**
+
+variables:
+  owner_service_principal:
+    description: >-
+      Application ID of the system account (service principal) of the target: owner and run identity of every job,
+      owner of the schemas, tables, views and volumes of the bundle. No default: a target without it does not deploy.
+  catalog:
+    description: Unity Catalog catalog of the target, it must exist
+  connector_env:
+    description: Settings folder under config (dev, uat, prd)
+  failure_emails:
+    type: complex
+    description: Addresses notified when a job run fails (email_notifications.on_failure of every job)
+  schedule_pause_status:
+    default: PAUSED
+    description: pause_status of every job schedule; set UNPAUSED in a target to run its schedules
+  dq_timezone:
+    default: UTC
+    description: Time zone of the schedules of the framework and DQ jobs
+
+# run_as is set per target, not for the bundle: a target override would be merged with it and end up with both
+# service_principal_name and user_name.
+targets:
+  dev:
+    default: true
+    mode: development
+    # Jobs run as the developer who deploys; their owner stays the system account.
+    run_as:
+      user_name: ${workspace.current_user.userName}
+    variables:
+      catalog: demo_dev
+      connector_env: dev
+      owner_service_principal: <application ID of the dev service principal>
+      failure_emails: [data-team@example.com]
+
+  uat:
+    run_as:
+      service_principal_name: ${var.owner_service_principal}
+    variables:
+      catalog: demo_uat
+      connector_env: uat
+      owner_service_principal: <application ID of the uat service principal>
+      failure_emails: [data-team@example.com]
+
+  prd:
+    mode: production
+    run_as:
+      service_principal_name: ${var.owner_service_principal}
+    variables:
+      catalog: demo_prd
+      connector_env: prd
+      owner_service_principal: <application ID of the prd service principal>
+      failure_emails: [data-team@example.com]

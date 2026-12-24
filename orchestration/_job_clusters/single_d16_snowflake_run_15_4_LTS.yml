@@ -1,0 +1,17 @@
+variables:
+  single_d16_snowflake_run_15_4_LTS:
+    description: >-
+      Single-node DBR 15.4 LTS job cluster for Snowflake loads. The runtime has the Snowflake connector for Spark; the
+      network of the workspace must reach the Snowflake account and its internal stage (the result chunks).
+    type: complex
+    default:
+      spark_version: 15.4.x-scala2.12
+      node_type_id: Standard_D16ds_v5  # Azure, 16 vCPU, 64 GB; on AWS or GCP take a node of the same size
+      num_workers: 0
+      runtime_engine: STANDARD
+      data_security_mode: SINGLE_USER
+      spark_conf:
+        spark.databricks.cluster.profile: singleNode
+        spark.master: "local[*]"
+      custom_tags:
+        ResourceClass: SingleNode

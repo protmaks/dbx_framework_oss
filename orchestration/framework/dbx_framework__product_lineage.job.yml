@@ -1,0 +1,36 @@
+resources:
+  jobs:
+    dbx_framework__product_lineage:
+      name: "_dbx_framework - [product_lineage]"
+      tags:
+        type: framework
+        entity: product_lineage
+        layers: lnd,bronze,silver,gold
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # Rebuilds dbx_framework._product_lineage (dbx_framework/product_lineage.py). After set_table_tags (06:00), which
+      # puts the product tag of the Gold schema on new Gold tables. The run identity needs SELECT on
+      # system.access.table_lineage.
+      schedule:
+        quartz_cron_expression: "0 45 6 * * ?"
+        timezone_id: ${var.dq_timezone}
+        pause_status: ${var.schedule_pause_status}
+      # Serverless: only spark.sql, starts in seconds.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+      tasks:
+        - task_key: product_lineage
+          environment_key: default
+          spark_python_task:
+            python_file: ../../dbx_framework/product_lineage.py
+            parameters:
+              - --catalog
+              - ${var.catalog}

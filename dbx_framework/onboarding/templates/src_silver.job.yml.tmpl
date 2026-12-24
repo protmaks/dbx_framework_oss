@@ -1,0 +1,70 @@
+        # Runs only after a successful Bronze refresh: applies the business model <silver_schema>.<model>
+        # (MODEL_SQL of <silver_notebook>, dbx_framework/models.py). materialization view:
+        # recreated only when MODEL_SQL changed, otherwise untouched; table: rebuilt every run. The __log_<model>_*
+        # tasks write the _load_log rows of the notebook (dbx_framework/notebook_log.py): RUNNING before it, then SUCCESS or FAILED.
+        - task_key: __log_<model>_RUNNING
+          depends_on:
+            - task_key: __log_bronze_SUCCESS
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - RUNNING
+              - --notebook
+              - ${workspace.file_path}/<silver_notebook>
+              - --step
+              - business_silver
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        - task_key: <silver_schema>__<model>
+          depends_on:
+            - task_key: __log_<model>_RUNNING
+          job_cluster_key: file_loading
+          notebook_task:
+            notebook_path: ../../../<silver_notebook>
+            base_parameters:
+              catalog: ${var.catalog}
+              materialization: view
+        - task_key: __log_<model>_SUCCESS
+          depends_on:
+            - task_key: <silver_schema>__<model>
+          run_if: ALL_SUCCESS
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - SUCCESS
+              - --notebook
+              - ${workspace.file_path}/<silver_notebook>
+              - --step
+              - business_silver
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.<silver_schema>__<model>.run_id}}"
+        - task_key: __log_<model>_FAILED
+          depends_on:
+            - task_key: <silver_schema>__<model>
+          run_if: AT_LEAST_ONE_FAILED
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - FAILED
+              - --notebook
+              - ${workspace.file_path}/<silver_notebook>
+              - --step
+              - business_silver
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.<silver_schema>__<model>.run_id}}"

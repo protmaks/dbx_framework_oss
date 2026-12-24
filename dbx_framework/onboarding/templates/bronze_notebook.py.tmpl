@@ -1,0 +1,93 @@
+# Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
+# DBTITLE 1,imports
+import json
+import os
+import sys
+import pprint
+
+sys.path.insert(0, os.path.abspath("../../.."))
+
+from dbx_framework.config.configs import load_load_config
+from dbx_framework.ddl.columns import sync_object
+from dbx_framework.observability import latest_loads
+from dbx_framework.pipelines.scd2 import build_scd2
+
+# COMMAND ----------
+
+# DBTITLE 1,widgets
+dbutils.widgets.text("catalog", "<catalog>")
+dbutils.widgets.text("lnd_config", "")
+dbutils.widgets.text("bronze_config", "")
+
+catalog = dbutils.widgets.get("catalog")
+lnd_config = dbutils.widgets.get("lnd_config")
+bronze_config = dbutils.widgets.get("bronze_config")
+
+bronze = load_load_config(bronze_config, "bronze")
+lnd = load_load_config(lnd_config, "lnd")
+
+print(f"--- catalog: {catalog}")
+
+print(f"\n--- lnd_config:")
+pprint.pprint(f"{lnd}")
+
+print(f"\n--- bronze_config:")
+pprint.pprint(f"{bronze}")
+
+# COMMAND ----------
+
+# DBTITLE 1,parameters
+lnd_table = f"{catalog}.{bronze['source_table']}"
+bronze_table = f"{catalog}.{bronze['target_table']}"
+
+print(f"{lnd_table} -> {bronze_table}")
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## 1. Landing load
+
+# COMMAND ----------
+
+# DBTITLE 1,lnd load
+# The Landing load this build reads, pinned before the read so a Landing load finishing meanwhile is not claimed.
+lnd_sources = latest_loads(spark, catalog, [lnd["dataset"]])
+if lnd_sources[lnd["dataset"]] is None:
+    raise ValueError(f"{lnd['dataset']} has no successful load in {catalog}.dbx_framework._load_log")
+print(f"lnd load: {lnd_sources}")
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## 2. SCD2 history
+
+# COMMAND ----------
+
+# DBTITLE 1,merge versions
+# The first run creates the table; later runs MERGE the versions of the new Landing into the Bronze history, so a
+# version the source removed is found by comparison and marked DELETED.
+print(build_scd2(spark, lnd_table, bronze_table, lnd, bronze))
+
+# COMMAND ----------
+
+# DBTITLE 1, comments
+# The comments of its table file (.sql in the folder of the table), if it has one: CREATE TABLE AS sets none, and a
+# new column a MERGE added has none yet.
+sync_object(spark, catalog, bronze["target_table"])
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Result
+
+# COMMAND ----------
+
+# DBTITLE 1, exit
+dbutils.notebook.exit(json.dumps({
+    "sources": lnd_sources,
+    "total_rows": spark.table(bronze_table).count(),
+}))

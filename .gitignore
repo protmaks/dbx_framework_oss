@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Databricks CLI: the local state of the bundle
+.databricks/
+
+# Local Spark
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Never commit secrets: a config names the secret, a secret scope holds it
+.env
+
+# System and editors
+.DS_Store
+.idea/
+.vscode/
+~$*.xlsx

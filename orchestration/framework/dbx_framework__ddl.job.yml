@@ -1,0 +1,50 @@
+resources:
+  jobs:
+    dbx_framework__ddl:
+      name: "_dbx_framework - [ddl]"
+      tags:
+        type: framework
+        entity: ddl
+        layers: lnd,bronze,silver,gold
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # Creates the framework tables and every schema of catalog/*/*/*.sql, then applies the table files
+      # catalog/<layer>/<schema>/<object>/<object>.sql (managed tables created, comments and tags synced, dbx_framework/ddl/columns.py).
+      # Business models are applied by their own
+      # src jobs (<source>__<src_schema>__<src_object> - [src_lnd_bronze_silver], dbx_framework/models.py). Started after each `bundle deploy` by the
+      # postdeploy hook in databricks.yml; idempotent, so it can also be run by hand at any time.
+      # Serverless: starts in seconds, so the deploy does not wait for a cluster. Only spark.sql, no libraries.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+      # run_ddl=false (postdeploy hook with run_ddl_on_deploy=false) excludes the DDL task; manual runs apply it.
+      parameters:
+        - name: run_ddl
+          default: "true"
+      tasks:
+        - task_key: check_run_ddl
+          condition_task:
+            op: EQUAL_TO
+            left: "{{job.parameters.run_ddl}}"
+            right: "true"
+        - task_key: ddl
+          depends_on:
+            - task_key: check_run_ddl
+              outcome: "true"
+          environment_key: default
+          spark_python_task:
+            python_file: ../../dbx_framework/ddl/run_ddl.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --connector-env
+              - ${var.connector_env}
+              - --owner-service-principal
+              - ${var.owner_service_principal}

@@ -1,0 +1,6 @@
+{
+  "loader": "excel_to_table",
+  "landing_path": "/Volumes/{catalog}/lnd_linkedin/files/post_analytics",
+  "columns": ["column_a", "column_b", "column_c"],
+  "target_table": "lnd_linkedin.post_analytics"
+}

@@ -1,0 +1,103 @@
+resources:
+  jobs:
+    marketing__gold:
+      name: "marketing - [gold]"
+      tags:
+        type: gold
+        source: linkedin
+        entity: post_daily
+        layers: gold
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # Daily at 08:00, after the load (07:00) and the DQ of Silver (07:30). It sends nothing: the rows it leaves pending
+      # go out in marketing__post_daily - [distribution_volume].
+      schedule:
+        quartz_cron_expression: "0 0 8 * * ?"
+        timezone_id: UTC
+        pause_status: ${var.schedule_pause_status}
+      # Empty: every export day is built again; rows already sent and unchanged are not sent again. Given (by hand):
+      # only these days.
+      parameters:
+        - name: from_date
+          default: ""
+        - name: to_date
+          default: ""
+      # Serverless: Spark SQL only, no library.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+      tasks:
+        # The __log_post_daily_* tasks write the _load_log rows of the notebook (dbx_framework/notebook_log.py): RUNNING
+        # before it, then SUCCESS or FAILED.
+        - task_key: __log_post_daily_RUNNING
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - RUNNING
+              - --notebook
+              - ${workspace.file_path}/catalog/04_gold/gold_marketing/post_daily/post_daily.py
+              - --step
+              - business_gold
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        - task_key: gold_marketing__post_daily
+          depends_on:
+            - task_key: __log_post_daily_RUNNING
+          environment_key: default
+          notebook_task:
+            notebook_path: ../../../catalog/04_gold/gold_marketing/post_daily/post_daily.py
+            base_parameters:
+              catalog: ${var.catalog}
+              from_date: "{{job.parameters.from_date}}"
+              to_date: "{{job.parameters.to_date}}"
+        - task_key: __log_post_daily_SUCCESS
+          depends_on:
+            - task_key: gold_marketing__post_daily
+          run_if: ALL_SUCCESS
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - SUCCESS
+              - --notebook
+              - ${workspace.file_path}/catalog/04_gold/gold_marketing/post_daily/post_daily.py
+              - --step
+              - business_gold
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.gold_marketing__post_daily.run_id}}"
+        - task_key: __log_post_daily_FAILED
+          depends_on:
+            - task_key: gold_marketing__post_daily
+          run_if: AT_LEAST_ONE_FAILED
+          environment_key: default
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - FAILED
+              - --notebook
+              - ${workspace.file_path}/catalog/04_gold/gold_marketing/post_daily/post_daily.py
+              - --step
+              - business_gold
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.gold_marketing__post_daily.run_id}}"

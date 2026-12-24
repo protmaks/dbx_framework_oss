@@ -1,0 +1,6 @@
+-- Runtime parameter: catalog. This file is safe to run independently.
+USE CATALOG {{catalog}};
+
+CREATE SCHEMA IF NOT EXISTS <schema>;
+
+ALTER SCHEMA <schema> SET TAGS ('layer' = '<layer>', 'source' = '<source>');

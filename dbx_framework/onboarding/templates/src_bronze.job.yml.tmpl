@@ -1,0 +1,75 @@
+        # Runs only after a successful Landing load and pins the Bronze view to it. The __log_bronze_* tasks write
+        # the _load_log rows of the notebook (dbx_framework/notebook_log.py): RUNNING before it, then SUCCESS or FAILED.
+        - task_key: __log_bronze_RUNNING
+          depends_on:
+            - task_key: __log_lnd_SUCCESS
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - RUNNING
+              - --notebook
+              - ${workspace.file_path}/<bronze_notebook>
+              - --dataset
+              - bronze_<source>.<entity>
+              - --step
+              - lnd_bronze
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+        - task_key: bronze_<source>__<entity>
+          depends_on:
+            - task_key: __log_bronze_RUNNING
+          job_cluster_key: file_loading
+          notebook_task:
+            notebook_path: ../../../<bronze_notebook>
+            base_parameters:
+              bronze_config: ${workspace.file_path}/<bronze_config>
+              lnd_config: ${workspace.file_path}/<lnd_config>
+              catalog: ${var.catalog}
+        - task_key: __log_bronze_SUCCESS
+          depends_on:
+            - task_key: bronze_<source>__<entity>
+          run_if: ALL_SUCCESS
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - SUCCESS
+              - --notebook
+              - ${workspace.file_path}/<bronze_notebook>
+              - --dataset
+              - bronze_<source>.<entity>
+              - --step
+              - lnd_bronze
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.bronze_<source>__<entity>.run_id}}"
+        - task_key: __log_bronze_FAILED
+          depends_on:
+            - task_key: bronze_<source>__<entity>
+          run_if: AT_LEAST_ONE_FAILED
+          job_cluster_key: file_loading
+          spark_python_task:
+            python_file: ../../../dbx_framework/notebook_log.py
+            parameters:
+              - --status
+              - FAILED
+              - --notebook
+              - ${workspace.file_path}/<bronze_notebook>
+              - --dataset
+              - bronze_<source>.<entity>
+              - --step
+              - lnd_bronze
+              - --catalog
+              - ${var.catalog}
+              - --run-id
+              - "{{job.run_id}}"
+              - --task-run-id
+              - "{{tasks.bronze_<source>__<entity>.run_id}}"
