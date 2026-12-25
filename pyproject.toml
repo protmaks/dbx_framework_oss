@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dbx-framework"
-version = "0.0.3"
+version = "0.0.4"
 description = "Reusable parts of a Databricks data framework: source readers, loaders and data quality checks"
 # Databricks Runtime 15.4, the version the tests run on.
 requires-python = ">=3.11"
