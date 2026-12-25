@@ -172,3 +172,99 @@ def test_lnd_rows_mirror_the_source_versions(spark):
     # The source columns and the technical ones, no more: Bronze computes the key hash, DQ runs in dbx_framework/dq.
     assert out.columns == ["order_id", "region", "status", "batch_id", "row_id", "valid_from", "valid_to",
                            "_dbx_event_type", "_dbx_event_time", "_dbx_load_id", "_dbx_loaded_at"]
+
+
+# ---------- a run and the state of its Landing table ----------
+
+@pytest.fixture
+def run_load(tmp_path, monkeypatch):
+    """run_load(problem, **arguments) runs the loader without Spark and Snowflake; .calls are its mocked steps."""
+    path = tmp_path / "shop__orders_hist.json"
+    calls = mock.MagicMock()
+    calls.read.return_value.first.return_value = ["2026-01-03 00:00:00.000"]
+    calls.connect_source.return_value = calls.read
+    calls.read_boundary.return_value = "2026-01-02 00:00:00.000"
+    calls.recover_boundary.return_value = (None, "nothing to recover")
+    calls.table_id.return_value, calls.table_version.return_value = "id-1", 7
+    for name in ("connect_source", "target_problem", "read_boundary", "recover_boundary", "backfill", "reset",
+                 "load_chunk", "confirm_window", "load_run", "run_versioned_snapshot", "table_id", "table_version",
+                 "table_rows"):
+        monkeypatch.setattr(loader, name, getattr(calls, name))
+
+    # The keys of CONFIG (delta) another load_type does not take.
+    foreign = {"delta": (), "append": ("version_key", "version_end", "version_open_end"),
+               "full_reload": ("initial_from", "lag_minutes", "overlap_minutes")}
+
+    def run(problem, exists=True, load_type="delta", **arguments):
+        config = {k: v for k, v in CONFIG.items() if k not in foreign[load_type]}
+        path.write_text(json.dumps({**config, "load_type": load_type}), encoding="utf-8")
+        calls.target_problem.return_value = problem
+        spark = mock.MagicMock()
+        spark.catalog.tableExists.return_value = exists
+        loader.run(spark, {}, str(path), "c", "42", **arguments)
+
+    run.calls = calls
+    return run
+
+
+def test_a_run_stops_before_it_reads_when_lnd_lost_its_content(run_load):
+    with pytest.raises(ValueError, match="created again.*--backfill-from.*1900-01-01"):
+        run_load("the table was created again")
+    for step in ("read", "backfill", "load_chunk", "confirm_window"):
+        getattr(run_load.calls, step).assert_not_called()
+
+
+def test_a_backfill_loads_a_lnd_table_that_lost_its_content(run_load, capsys):
+    run_load("the table was created again", backfill_from="2020-01-01 00:00:00.000")
+    assert run_load.calls.backfill.call_args.args[3] == "2020-01-01 00:00:00.000"
+    run_load.calls.load_chunk.assert_called_once()
+    assert "WARNING c.lnd_demo.shop__orders_hist: the table was created again" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("load_type", ["delta", "append"])
+def test_a_missing_lnd_table_never_resets_the_watermark_of_a_window(run_load, load_type):
+    with pytest.raises(ValueError, match="the table is gone.*--backfill-from"):
+        run_load("the table is gone", exists=False, load_type=load_type)
+    for step in ("reset", "read", "backfill", "load_chunk", "confirm_window"):
+        getattr(run_load.calls, step).assert_not_called()
+
+
+def test_the_first_load_starts_from_initial_from(run_load):
+    run_load.calls.read_boundary.return_value = None
+    run_load(None, exists=False)
+    assert run_load.calls.load_chunk.call_args.args[5:7] == ("1900-01-01 00:00:00.000", "2026-01-03 00:00:00.000")
+    run_load.calls.reset.assert_not_called()
+
+
+def test_a_lost_watermark_is_recovered_and_the_window_starts_there(run_load, capsys):
+    run_load.calls.read_boundary.return_value = None
+    run_load.calls.recover_boundary.return_value = ("2026-01-01 12:00:00.000", "_load_log, last successful load 41")
+    run_load(None)
+    assert run_load.calls.recover_boundary.call_args.args[1:] == (
+        "c", "c.dbx_framework._load_watermark", "c.lnd_demo.shop__orders_hist", "src_lnd")
+    assert run_load.calls.load_chunk.call_args.args[5:7] == ("2026-01-01 12:00:00.000", "2026-01-03 00:00:00.000")
+    assert "its watermark is lost, continuing from 2026-01-01 12:00:00.000" in capsys.readouterr().out
+
+
+def test_the_log_is_not_read_while_the_watermark_is_there(run_load):
+    run_load(None)
+    run_load.calls.recover_boundary.assert_not_called()
+
+
+def test_a_full_reload_loads_a_missing_lnd_table_again_with_a_warning(run_load, capsys):
+    run_load("the table is gone", exists=False, load_type="full_reload")
+    run_load.calls.reset.assert_called_once()
+    run_load.calls.run_versioned_snapshot.assert_called_once()
+    assert "WARNING c.lnd_demo.shop__orders_hist: the table is gone; watermark reset" in capsys.readouterr().out
+
+
+def test_a_full_reload_of_an_existing_lnd_table_keeps_its_watermark(run_load):
+    run_load(None, load_type="full_reload")
+    run_load.calls.reset.assert_not_called()
+    run_load.calls.run_versioned_snapshot.assert_called_once()
+
+
+def test_a_run_ties_the_watermark_to_its_lnd_table(run_load):
+    run_load(None)
+    assert run_load.calls.confirm_window.call_args.args[1:] == (
+        "c.dbx_framework._load_watermark", "c.lnd_demo.shop__orders_hist", "2026-01-03 00:00:00.000", "42", "id-1", 7)

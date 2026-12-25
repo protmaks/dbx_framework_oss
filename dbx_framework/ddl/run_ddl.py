@@ -32,6 +32,12 @@ DISTRIBUTION_FILE_COLUMNS = {
     "source_table": "Gold source table",
     "display_name": "Name of the distribution for people (display_name of its config)",
 }
+# Name: (type, comment), as in ddl_dbx_framework.sql.
+WATERMARK_COLUMNS = {
+    "target_id": ("STRING", "Delta id of the target table the watermark was confirmed for; NULL: not checked "
+                            "(full_reload, after a reset or a backfill)"),
+    "target_version": ("BIGINT", "Delta version of the target table when the watermark was confirmed"),
+}
 
 
 def ddl_files(root):
@@ -48,21 +54,30 @@ def statements(text, catalog):
     return [s.strip() for s in _STATEMENT_END.split(body) if s.strip()]
 
 
-def ensure_distribution_file_columns(spark, catalog):
-    """Add delivery-log columns missing from an older framework table."""
-    table = f"{catalog}.dbx_framework._distribution_files"
+def _add_missing_columns(spark, table, wanted):
+    """Add the columns of wanted, {name: (type, comment)}, that the table lacks."""
     columns = {field.name.lower() for field in spark.table(table).schema.fields}
-    if set(DISTRIBUTION_FILE_COLUMNS) <= columns:
+    if set(wanted) <= columns:
         return
 
     from dbx_framework.ddl.columns import sql_string
 
-    for name, comment in DISTRIBUTION_FILE_COLUMNS.items():
+    for name, (data_type, comment) in wanted.items():
         if name not in columns:
             spark.sql(
-                f"ALTER TABLE {table} ADD COLUMNS (`{name}` STRING COMMENT {sql_string(comment)})"
+                f"ALTER TABLE {table} ADD COLUMNS (`{name}` {data_type} COMMENT {sql_string(comment)})"
             )
-            columns.add(name)
+
+
+def ensure_distribution_file_columns(spark, catalog):
+    """Add delivery-log columns missing from an older framework table."""
+    _add_missing_columns(spark, f"{catalog}.dbx_framework._distribution_files",
+                         {name: ("STRING", comment) for name, comment in DISTRIBUTION_FILE_COLUMNS.items()})
+
+
+def ensure_watermark_columns(spark, catalog):
+    """Add the columns that tie a watermark to its target table to an older state table."""
+    _add_missing_columns(spark, f"{catalog}.dbx_framework._load_watermark", WATERMARK_COLUMNS)
 
 
 def run(spark, catalog, owner_service_principal, *, distribution_env, root=ROOT):
@@ -71,6 +86,7 @@ def run(spark, catalog, owner_service_principal, *, distribution_env, root=ROOT)
             spark.sql(sql)
         if path == root / FRAMEWORK_DDL:
             ensure_distribution_file_columns(spark, catalog)
+            ensure_watermark_columns(spark, catalog)
         log(f"Applied {path.relative_to(root).as_posix()} to {catalog}")
     # Imported here: columns imports statements from this module.
     from dbx_framework.ddl import columns

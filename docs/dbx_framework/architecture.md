@@ -96,6 +96,66 @@ the source removes rows, use `full_reload`.
 The watermark is in its own table, `_load_watermark`, and not in the log: cleaning the log must not change what is
 loaded next. It never moves back by itself. To load a period again, run the task with `--backfill-from`.
 
+A watermark is true only for the table it was saved for, so the id and the version of the Landing table are saved with it.
+A `delta` or `append` load checks them before it reads anything:
+
+| What happened to the Landing table | What the next load does |
+|---|---|
+| never loaded: no table and no watermark | loads everything from `initial_from` |
+| dropped | fails: bring the table back or load it again |
+| dropped and brought back with `UNDROP TABLE` | continues from the watermark, changes made meanwhile included |
+| dropped and created again, for example by its table file | fails: the new table lacks the old rows |
+| content replaced: `RESTORE`, `TRUNCATE`, `CREATE OR REPLACE`, `CLONE` | fails: rows before the watermark may be missing |
+
+To recover after such a failure:
+
+1. The table was dropped by mistake: `UNDROP TABLE <catalog>.<schema>.<table>`, then run the load as usual. Unity
+   Catalog keeps a dropped table for 7 days by default.
+2. Otherwise run the task once with `--backfill-from` set to the start of the lost period. For a dropped or a new table
+   it is `initial_from`: everything is loaded again, as far as the source still has it.
+
+When the row of the table in `_load_watermark` is lost and the Landing table is still there, a `delta` or `append` load
+needs no help. It continues from the end of the last successful load in `_load_log`, or from the start of a load that
+failed after it, and writes a `WARNING` to the task log. It loads everything from `initial_from` when the log cannot be
+trusted: it has no successful load, or the Landing table was created, restored or replaced after that load, or the Delta
+history no longer goes back to it. So a cleaned log costs time, not data. To start from another point, use
+`--backfill-from`.
+
+A `full_reload` reads the whole source every time, so it loads a dropped table again without asking and writes a
+`WARNING` to the task log. Rows deleted from Landing by hand with `DELETE` are not noticed.
+
+**Drop a Landing table and load it again on purpose.** Only what the source still has comes back, so check first that it
+keeps the whole history. For `delta` and `append`:
+
+1. Pause the schedule of the job and wait for the current run to end.
+2. Drop the table and clear its watermark. The empty watermark tells the load that the table is gone on purpose:
+
+   ```sql
+   DROP TABLE <catalog>.<schema>.<table>;
+
+   UPDATE <catalog>.dbx_framework._load_watermark
+   SET watermark = NULL, target_id = NULL, target_version = NULL, updated_at = current_timestamp()
+   WHERE dataset = '<catalog>.<schema>.<table>';
+   ```
+
+3. Run the job as usual and resume the schedule. The load creates the table and starts from `initial_from`. If it is
+   interrupted, the next run continues after the last finished chunk.
+
+For a `full_reload` dropping the table is enough, and rarely needed: every run reads the whole source. Keep the Bronze
+table: it has the versions the source removed (`DELETED`), and no load brings them back.
+
+**Confirm a recovery with the DQ of the Bronze table.** It compares the source with Bronze, so it covers Landing as well:
+
+1. Wait for the first successful Bronze build after the recovery: the DQ checks the load that build has read.
+2. Run the job `<source>__<table> - [dq_bronze]` by hand. If the table has a DQ window (`window_days`), set the job
+   parameter `period_from` to the day the data was loaded again from, otherwise only the last days are checked. Leave
+   `period_to` empty.
+3. In `_dq_results` the rules `row_counts` (nothing missing), `duplicate_rows` (nothing twice) and `sample_rows` (the
+   same values, on a sample) have to be `PASS`. Look at `row_counts_same_day` too: a difference in rows that started and
+   ended on one day is only a `WARN`.
+
+A table without Bronze has no such check. More: [dbx_framework/dq/README.md](../../dbx_framework/dq/README.md).
+
 ### Why a repeated run is safe
 
 Windows overlap and tasks are retried, so the same rows are read more than once. MERGE adds only the versions that are

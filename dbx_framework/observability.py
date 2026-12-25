@@ -84,6 +84,16 @@ def table_version(spark, table):
     return spark.sql(f"DESCRIBE HISTORY {table} LIMIT 1").first()["version"]
 
 
+def table_id(spark, table):
+    """Delta id of the table: another one after DROP and CREATE, the same after UNDROP."""
+    return spark.sql(f"DESCRIBE DETAIL {table}").first()["id"]
+
+
+def table_created_at(spark, table):
+    """When the Delta table was created; None when Delta does not say."""
+    return spark.sql(f"DESCRIBE DETAIL {table}").first()["createdAt"]
+
+
 def table_rows(spark, table, version):
     """Row count of the table at a Delta version; None for version -1 (no table yet)."""
     if version is None or version < 0:

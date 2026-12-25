@@ -86,9 +86,11 @@ CREATE TABLE IF NOT EXISTS dbx_framework._load_watermark (
   dataset STRING,
   watermark STRING,
   updated_at TIMESTAMP,
-  load_id STRING
+  load_id STRING,
+  target_id STRING COMMENT 'Delta id of the target table the watermark was confirmed for; NULL: not checked (full_reload, after a reset or a backfill)',
+  target_version BIGINT COMMENT 'Delta version of the target table when the watermark was confirmed'
 ) USING DELTA;
-COMMENT ON TABLE dbx_framework._load_watermark IS 'Watermark per target table (catalog.schema.table) for loaders with a time window: every source event up to watermark is in the target. Advanced only after a successful chunk, rewound by a backfill, set to NULL when the target table is missing (full reload). Read and written by dbx_framework/load_state.py. Durable state, not an audit table: never delete rows.';
+COMMENT ON TABLE dbx_framework._load_watermark IS 'Watermark per target table (catalog.schema.table) for loaders with a time window: every source event up to watermark is in the target. Advanced only after a successful chunk, rewound by a backfill, set to NULL when the target table of a full_reload is missing. Read and written by dbx_framework/load_state.py. Durable state, not an audit table: never delete rows.';
 ALTER TABLE dbx_framework._load_watermark ALTER COLUMN dataset COMMENT 'Full name of the target table: catalog.schema.table';
 
 -- One row per source file ingested by Auto Loader, written by dbx_framework/loads/volume_to_table.py.

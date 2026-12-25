@@ -89,6 +89,22 @@ def test_existing_distribution_columns_are_not_added_again():
     spark.sql.assert_not_called()
 
 
+def test_an_older_watermark_table_gets_the_columns_of_the_ddl():
+    spark = mock.MagicMock()
+    spark.table.return_value.schema.fields = [SimpleNamespace(name="dataset"), SimpleNamespace(name="watermark")]
+
+    run_ddl.ensure_watermark_columns(spark, "main")
+
+    ddl = (ROOT / FRAMEWORK_DDL).read_text(encoding="utf-8")
+    added = [call.args[0] for call in spark.sql.call_args_list]
+    assert len(added) == len(run_ddl.WATERMARK_COLUMNS)
+    for sql, (name, (data_type, comment)) in zip(added, run_ddl.WATERMARK_COLUMNS.items()):
+        assert sql == (f"ALTER TABLE main.dbx_framework._load_watermark "
+                       f"ADD COLUMNS (`{name}` {data_type} COMMENT '{comment}')")
+        # A new table is created with the same column.
+        assert f"  {name} {data_type} COMMENT '{comment}'" in ddl
+
+
 def test_framework_ddl_does_not_use_unsupported_add_column_if_not_exists():
     text = (ROOT / FRAMEWORK_DDL).read_text(encoding="utf-8")
     assert "ADD COLUMN IF NOT EXISTS" not in text

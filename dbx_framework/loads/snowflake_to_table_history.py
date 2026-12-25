@@ -40,9 +40,11 @@ from dbx_framework.connections.snowflake_sql import (  # noqa: E402
 from dbx_framework.core.plugins import connect_source  # noqa: E402
 from dbx_framework.loads import cli  # noqa: E402
 from dbx_framework.loads.lnd_history import TECHNICAL_COLUMNS, to_lnd  # noqa: E402
-from dbx_framework.load_state import STATE_TABLE, backfill, confirm_window, read_boundary, reset  # noqa: E402
+from dbx_framework.load_state import (  # noqa: E402
+    STATE_TABLE, backfill, confirm_window, read_boundary, recover_boundary, reset, target_problem,
+)
 from dbx_framework.observability import (  # noqa: E402
-    SRC_LND, last_commit, load_run, log, step, table_rows, table_version,
+    SRC_LND, last_commit, load_run, log, step, table_id, table_rows, table_version,
 )
 
 
@@ -174,7 +176,8 @@ def evolve_lnd(spark, table, rows):
     """
     added, missing, retyped = schema_changes(rows.schema.fields, spark.table(table).schema.fields)
     if retyped:
-        raise ValueError(f"Type drift for {table}: {retyped}; the source changed a type: recreate the Landing table")
+        raise ValueError(f"Type drift for {table}: {retyped}; the source changed a type: recreate the Landing table "
+                         f"(delta and append: drop it and run once with --backfill-from set to initial_from)")
     if added:
         log(f"  schema: add columns {[f.name for f in added]}")
         spark.sql(f"ALTER TABLE {table} ADD COLUMNS ({schema_ddl(added)})")
@@ -558,8 +561,9 @@ def run(spark, connector_config, load_config, catalog, run_id, lag_minutes=None,
 
     With the config chunk_days the incremental window is split into chunks of that many days, and the watermark
     is confirmed after each one: a failed run resumes from the last loaded chunk.
-    A missing Landing table resets the watermark, so a dropped table is reloaded from initial_from.
-    full_reload has no incremental window: backfill_from is rejected.
+    A Landing table that is gone, created again or restored since the watermark was confirmed fails the load
+    (target_problem), until a run with backfill_from says from where to load it again.
+    full_reload has no incremental window: backfill_from is rejected, and a table that is gone is loaded again.
     """
     config = load_load_config(load_config, "lnd")
     read = connect_source("snowflake", spark, connector_config)
@@ -569,14 +573,15 @@ def run(spark, connector_config, load_config, catalog, run_id, lag_minutes=None,
 
     spark.conf.set("spark.sql.session.timeZone", "UTC")
 
-    # A dropped Landing table is loaded again from the start: its watermark would skip the history it held.
-    if not spark.catalog.tableExists(lnd_table):
-        log(f"{lnd_table} does not exist: watermark reset, loading from the start")
-        reset(spark, state_table, lnd_table, run_id)
-
     if config["load_type"] == FULL_RELOAD:
         if backfill_from:
             raise ValueError("full_reload loads the whole table: backfill_from does not apply")
+        # Every run reads the whole source, so a table that is gone needs no decision: only its last snapshot time,
+        # kept in the watermark, is forgotten.
+        problem = None if spark.catalog.tableExists(lnd_table) else target_problem(spark, state_table, lnd_table)
+        if problem:
+            log(f"WARNING {lnd_table}: {problem}; watermark reset, loading the whole source")
+            reset(spark, state_table, lnd_table, run_id)
         if "version_key" in config:
             return run_versioned_snapshot(spark, read, config, catalog, lnd_table, state_table, run_id)
         return run_full_reload(spark, read, config, catalog, lnd_table, state_table, run_id)
@@ -584,13 +589,28 @@ def run(spark, connector_config, load_config, catalog, run_id, lag_minutes=None,
     lag = config["lag_minutes"] if lag_minutes is None else lag_minutes
     overlap = config["overlap_minutes"] if overlap_minutes is None else overlap_minutes
     chunk_days = config.get("chunk_days")
-    upper = read(now_query(config["source_timezone"], lag)).first()[0]
     if backfill_from:
         # Validate before mutating state; format_ts also normalizes to milliseconds.
         backfill_from = format_ts(datetime.strptime(backfill_from, PY_TS_FORMAT))
+    problem = target_problem(spark, state_table, lnd_table)
+    if problem and not backfill_from:
+        raise ValueError(
+            f"{lnd_table}: {problem}. Loading on from the watermark would skip the rows the table lost. Run the load "
+            f"once with --backfill-from set to the start of the lost period ({config['initial_from']} for everything)")
+    if problem:
+        log(f"WARNING {lnd_table}: {problem}; loading again from {backfill_from}")
+    upper = read(now_query(config["source_timezone"], lag)).first()[0]
+    if backfill_from:
         # Persist the rewind before reading it. A failed run remains replayable.
         backfill(spark, state_table, lnd_table, backfill_from, run_id)
     previous = read_boundary(spark, state_table, lnd_table)
+    if previous is None:
+        # The first confirmed window writes the lost row again.
+        previous, why = recover_boundary(spark, catalog, state_table, lnd_table, SRC_LND)
+        if previous is None:
+            log(f"No watermark, loading from the start: {why}")
+        else:
+            log(f"WARNING {lnd_table}: its watermark is lost, continuing from {previous} ({why})")
     if previous is None:
         lower = config["initial_from"]
     else:
@@ -620,7 +640,8 @@ def run(spark, connector_config, load_config, catalog, run_id, lag_minutes=None,
                             record[key] += s.get(key, 0)
                 # Landing now holds every version started or closed up to chunk_upper, so the watermark moves
                 # there: a failed later chunk resumes from here, not from the start of the window.
-                confirm_window(spark, state_table, lnd_table, chunk_upper, run_id)
+                confirm_window(spark, state_table, lnd_table, chunk_upper, run_id,
+                               table_id(spark, lnd_table), table_version(spark, lnd_table))
         finally:
             record["target_version"] = table_version(spark, lnd_table)
             record["total_rows"] = table_rows(spark, lnd_table, record["target_version"])
