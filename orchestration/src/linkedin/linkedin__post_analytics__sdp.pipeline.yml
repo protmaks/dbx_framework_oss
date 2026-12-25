@@ -1,0 +1,43 @@
+# The same way of the data as linkedin__post_analytics__src_lnd_bronze_silver, built by a Lakeflow Spark Declarative
+# Pipeline (SDP) instead of a job: Excel files in the Volume -> Bronze streaming table -> Silver materialized view.
+# Its tables end with _sdp: a table belongs either to a pipeline or to a job, never to both.
+# No job starts it: databricks bundle run -t dev linkedin__post_analytics__sdp
+resources:
+  pipelines:
+    linkedin__post_analytics__sdp:
+      name: "linkedin__post_analytics - [sdp]"
+      tags:
+        type: sdp
+        source: linkedin
+        entity: post_analytics
+        layers: src,bronze,silver
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd pipelines also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      notifications:
+        - email_recipients: ${var.failure_emails}
+          alerts:
+            - on-update-failure
+            - on-update-fatal-failure
+      serverless: true
+      # Triggered: an update loads the files that landed since the previous one and stops.
+      continuous: false
+      # A table named without a schema goes to Bronze; the code names the schema of Silver itself.
+      catalog: ${var.catalog}
+      schema: bronze_linkedin
+      # The bundle root is put on sys.path, so the code of the pipeline can import dbx_framework.
+      root_path: ../../..
+      # One file per table. The pipeline finds their order itself: Silver reads Bronze.
+      libraries:
+        - file:
+            path: ../../../pipelines/linkedin/post_analytics_sdp.py
+        - file:
+            path: ../../../pipelines/linkedin/linkedin_post_sdp.sql
+      # openpyxl reads the files; the same version is in dbx_framework/excel_functions.py.
+      environment:
+        dependencies:
+          - openpyxl>=3.1,<4
+      # For the full names of the tables: spark.conf.get in Python, ${linkedin.catalog} in SQL.
+      configuration:
+        linkedin.catalog: ${var.catalog}

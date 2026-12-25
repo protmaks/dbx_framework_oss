@@ -88,6 +88,48 @@ writes the header only: rows that were sent are not sent again.
 The runs are in `dbx_framework._load_log`, the results of the checks in `_dq_results`, the deliveries in
 `_distribution_files`. The jobs have daily schedules, paused until a target sets `schedule_pause_status: UNPAUSED`.
 
+### 4. The same tables as a declarative pipeline
+
+Bronze and Silver of the example are also built by a Lakeflow Spark Declarative Pipeline (SDP), from the same files:
+
+```text
+Excel files in a Volume -> bronze_linkedin.post_analytics_sdp -> silver_marketing.linkedin_post_sdp
+                           streaming table                       materialized view
+```
+
+The [resource](orchestration/src/linkedin/linkedin__post_analytics__sdp.pipeline.yml) is deployed with the jobs, the code
+is in [pipelines/linkedin](pipelines/linkedin/). Start an update, no job is needed:
+
+```sh
+databricks bundle run -t dev linkedin__post_analytics__sdp
+```
+
+`demo_dev.silver_marketing.linkedin_post_sdp` has four rows, the same as the view of the job. This query finds no rows:
+
+```sql
+(SELECT * FROM demo_dev.silver_marketing.linkedin_post EXCEPT SELECT * FROM demo_dev.silver_marketing.linkedin_post_sdp)
+UNION ALL
+(SELECT * FROM demo_dev.silver_marketing.linkedin_post_sdp EXCEPT SELECT * FROM demo_dev.silver_marketing.linkedin_post)
+```
+
+A file that cannot be read fails the update, and nothing of its batch is written. To see it, load a broken one:
+
+```sh
+echo "not a workbook" > /tmp/broken.xlsx
+databricks fs cp /tmp/broken.xlsx dbfs:/Volumes/demo_dev/lnd_linkedin/files/post_analytics/export_date=2026-01-07/broken.xlsx
+databricks bundle run -t dev linkedin__post_analytics__sdp
+```
+
+The error names the file. Delete it and start the next update: it succeeds, and the query above still finds no rows.
+
+```sh
+databricks fs rm dbfs:/Volumes/demo_dev/lnd_linkedin/files/post_analytics/export_date=2026-01-07/broken.xlsx
+databricks bundle run -t dev linkedin__post_analytics__sdp
+```
+
+What the pipeline does not do: its updates are in the event log of the pipeline, not in `_load_log`, and it does not check
+that the columns of Bronze are classified and does not tag them. Load personal data with the job.
+
 ## Your own project
 
 Put your files in place of the ones of the example:
@@ -97,7 +139,7 @@ Put your files in place of the ones of the example:
    [plugins](docs/dbx_framework/plugins.md) on.
 2. `catalog/<layer>/<schema>/`, `orchestration/` and `dq/`: schemas, tables, jobs and checks, named by the
    [rules for new files](.github/copilot-instructions.md). Keep `orchestration/framework/` and
-   `orchestration/_job_clusters/`.
+   `orchestration/_job_clusters/`. The code of declarative pipelines is in `pipelines/<source>/`, one file per table.
 3. For a Snowflake table the [onboarding guide](docs/dbx_framework/onboarding/README.md) leads from an empty row of a
    workbook to a working job, and the generator makes most of the files. Its Bronze DQ jobs run on a cluster you name in
    `databricks.yml`:

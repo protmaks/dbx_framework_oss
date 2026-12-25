@@ -9,6 +9,8 @@ import importlib.util
 import json
 import re
 import shutil
+import sys
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -19,6 +21,7 @@ openpyxl = pytest.importorskip("openpyxl")
 
 from pyspark.sql import functions as F  # noqa: E402
 
+import dbx_framework  # noqa: E402
 from dbx_framework import distribution, distribution_log, models  # noqa: E402
 from dbx_framework.core import layout  # noqa: E402
 from dbx_framework.core.plugins import governance_of  # noqa: E402
@@ -339,6 +342,137 @@ def test_the_check_of_silver_finds_a_renamed_metric(spark, make_files, pipeline,
     assert outcome["status"] == "FAIL" and len(rows) == 1
 
 
+# ---------- the same way of the data as a declarative pipeline (SDP) ----------
+
+SDP = "linkedin__post_analytics__sdp"
+SDP_CODE = DEMO / "pipelines" / "linkedin"
+
+
+def sdp_silver():
+    """(name of the materialized view, its query), the names without the catalog."""
+    text = (SDP_CODE / "linkedin_post_sdp.sql").read_text(encoding="utf-8").replace("${linkedin.catalog}.", "")
+    head, query = text.split("\nAS\n", 1)
+    return re.search(r"CREATE OR REFRESH MATERIALIZED VIEW (\S+)", head).group(1), query
+
+
+@pytest.fixture
+def sdp(spark, make_files, tmp_path, monkeypatch):
+    """The code of the pipeline: land(exports) puts files into the Volume, update() is one update of the pipeline.
+
+    pyspark.pipelines and Auto Loader exist only in Databricks: a stand-in keeps what the file declares, and a Spark file
+    stream finds the files. The expectations are kept but not applied.
+    """
+    landing, table = tmp_path / "sdp_landing", str(tmp_path / "sdp_bronze")
+    declared = {}
+
+    def keep(**settings):
+        return lambda function: declared.update(settings, function=function) or function
+
+    def files(spark, landing_path, options=None):
+        declared["landing_path"] = landing_path
+        schema = "path string, modificationTime timestamp, length long, content binary"
+        return (spark.readStream.format("binaryFile").schema(schema).option("recursiveFileLookup", "true")
+                .option("pathGlobFilter", "*.xlsx").option("ignoreMissingFiles", "true").load(str(landing)))
+
+    monkeypatch.setitem(sys.modules, "pyspark.pipelines", SimpleNamespace(
+        table=keep, expect_all_or_fail=lambda rules: keep(rules=rules)))
+    monkeypatch.setattr(excel_to_table, "new_files", files)
+    # In a real project the framework is in the same root as catalog/, the code finds the configs from there.
+    monkeypatch.setattr(dbx_framework, "__file__", str(DEMO / "dbx_framework" / "__init__.py"))
+    path = SDP_CODE / "post_analytics_sdp.py"
+    spark.conf.set("linkedin.catalog", "main")
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), {"spark": spark, "__name__": path.stem})
+
+    class Sdp:
+        settings = declared
+
+        def land(self, exports):
+            with monkeypatch.context() as patch:
+                patch.setattr(make_files, "EXPORTS", exports)
+                make_files.make_files(landing)
+            return landing
+
+        def update(self):
+            (declared["function"]().writeStream.format("parquet").option("path", table)
+             .option("checkpointLocation", str(tmp_path / "sdp_checkpoint")).trigger(availableNow=True).start()
+             .awaitTermination())
+
+        def bronze(self):
+            return spark.read.parquet(table)
+
+        def silver(self):
+            self.bronze().createOrReplaceTempView("sdp_bronze")
+            query = sdp_silver()[1]
+            assert query.count(f"{BRONZE}_sdp") == 1
+            return spark.sql(query.replace(f"{BRONZE}_sdp", "sdp_bronze")).orderBy("export_date", "post_id")
+
+    yield Sdp()
+    spark.conf.unset("linkedin.catalog")
+    spark.catalog.dropTempView("sdp_bronze")
+
+
+def test_the_pipeline_is_a_resource_of_its_own(demo_project, bundle):
+    [(path, resources)] = [item for item in bundle[1].items() if "pipelines" in item[1]["resources"]]
+    [(key, pipeline)] = resources["resources"]["pipelines"].items()
+    assert path.name == f"{key}.pipeline.yml" and key == SDP
+    assert pipeline["serverless"] is True and pipeline["continuous"] is False
+    assert {"service_principal_name": "${var.owner_service_principal}", "level": "IS_OWNER"} in pipeline["permissions"]
+    assert (path.parent / pipeline["root_path"]).resolve() == demo_project.resolve()
+    code = {(path.parent / library["file"]["path"]).resolve() for library in pipeline["libraries"]}
+    assert code == {file.resolve() for file in (demo_project / "pipelines").rglob("*") if file.suffix in (".py", ".sql")}
+    # An update is started directly, no job has a task for it.
+    assert not [job for job in bundle[1].values() for name, _ in texts(job) if name == "pipeline_id"]
+
+
+def test_the_pipeline_has_tables_of_its_own(sdp):
+    """A table belongs either to a pipeline or to a job."""
+    assert sdp.settings["name"] == f"main.{BRONZE}_sdp" and sdp_silver()[0] == f"{SILVER}_sdp"
+    assert sdp.settings["rules"] == {"row_number is filled": "row_number IS NOT NULL"}
+
+
+def test_silver_of_the_pipeline_has_the_query_of_the_model():
+    def code(query):
+        return [line.rstrip() for line in query.strip().splitlines() if not line.strip().startswith("--")]
+
+    assert code(sdp_silver()[1].replace(f"{BRONZE}_sdp", BRONZE)) == code(silver_model().query)
+
+
+def test_the_pipeline_and_the_job_give_the_same_rows(make_files, pipeline, sdp):
+    exports = make_files.EXPORTS
+    pipeline.load(exports)
+    sdp.land(exports)
+    sdp.update()
+    assert sdp.settings["landing_path"] == config(LND)["landing_path"].format(catalog="main")
+    assert types(sdp.bronze()) == [(column.name, column.type) for column in table_file(BRONZE).columns
+                                   if column.name != "_run_id"]  # the run id of a job
+    assert sdp.silver().columns == pipeline.silver().columns
+    assert sdp.silver().collect() == pipeline.silver().collect() and sdp.silver().count() == 4
+
+
+def test_a_failed_update_is_recovered_without_lost_or_repeated_rows(make_files, sdp):
+    exports = make_files.EXPORTS
+    landing = sdp.land({"2026-01-06": exports["2026-01-06"]})
+    sdp.update()
+    before = sdp.bronze().count()
+
+    # A good file lands together with a broken one: nothing of the two is written.
+    sdp.land({"2026-01-07": exports["2026-01-07"]})
+    broken = landing / "export_date=2026-01-07" / "broken.xlsx"
+    broken.write_text("not a workbook", encoding="utf-8")
+    with pytest.raises(Exception, match=r"broken\.xlsx: cannot be read as \.xlsx"):
+        sdp.update()
+    assert sdp.bronze().count() == before
+
+    broken.unlink()
+    sdp.update()
+    rows = sdp.bronze()
+    assert rows.count() == rows.select("_source_file", "row_number").distinct().count() > before
+    assert [(str(row["export_date"]), row["post_id"][-1]) for row in sdp.silver().collect()] == [
+        ("2026-01-06", "1"), ("2026-01-06", "2"), ("2026-01-07", "1"), ("2026-01-07", "3")]
+    sdp.update()  # nothing new
+    assert sdp.bronze().count() == rows.count()
+
+
 # ---------- the whole project: the framework and the example ----------
 
 # The checks of tests/unit that read the files of the project and need no Spark.
@@ -486,7 +620,7 @@ def test_every_variable_of_the_jobs_has_a_value_in_every_target(bundle):
 
 def test_the_tasks_of_a_job_name_each_other_and_its_parameters(bundle):
     for path, resources in bundle[1].items():
-        for job in resources["resources"]["jobs"].values():
+        for job in resources["resources"].get("jobs", {}).values():  # the file of a pipeline has no jobs
             tasks = {task["task_key"] for task in job["tasks"]}
             parameters = {parameter["name"] for parameter in job.get("parameters", [])}
             for key, text in texts(job["tasks"]):
@@ -500,7 +634,7 @@ def test_the_jobs_install_the_library_of_the_excel_plugin(demo_project, bundle):
     plugin = json.loads((demo_project / "dbx_framework/plugins/exporter/excel_export/plugin.json").read_text(encoding="utf-8"))
     installed = {path.name.split(".")[0]: text for path, job in bundle[1].items() for key, text in texts(job)
                  if key == "dependencies"}
-    assert set(installed) == {"linkedin__post_analytics__src_lnd_bronze_silver",
+    assert set(installed) == {"linkedin__post_analytics__src_lnd_bronze_silver", "linkedin__post_analytics__sdp",
                               "marketing__post_daily__distribution_volume"}
     assert set(installed.values()) == set(plugin["libraries"])
 
