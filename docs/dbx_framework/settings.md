@@ -34,6 +34,7 @@ for the rest: which plugins are on, the type of a channel, the schedule table.
 | `email.json` | mail server of the environment, used by every email distribution |
 | `distribution.json` | `allow_volume_delivery`: distributions may be delivered to the Volume only; not allowed without the file |
 | `distribution_schedule.json` | schedule table and the folder of the distributions it lists |
+| `governance.json` | who sees personal data and which rows, Data Classification ([Personal data and access](governance.md)) |
 | `plugins.json` | plugins switched on ([Plugins](plugins.md)) |
 | `<plugin>.json` | settings of one plugin |
 

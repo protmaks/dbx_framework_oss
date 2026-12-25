@@ -170,8 +170,8 @@ when there is a problem or a difference.
 
 A new source first needs what the generator does not make: the file `config/<env>/connectors/<connector>` in every
 environment ([settings.md](../settings.md)) and two plugins switched on:
-[snowflake](../../../dbx_framework/plugins/snowflake/README.md) for the load and
-[dqx](../../../dbx_framework/plugins/dqx/README.md) for the check of Bronze.
+[snowflake](../../../dbx_framework/plugins/source/snowflake/README.md) for the load and
+[dqx](../../../dbx_framework/plugins/quality/dqx/README.md) for the check of Bronze.
 
 ```sh
 python -m dbx_framework.onboarding path/to/workbook.xlsx
@@ -194,6 +194,9 @@ The files of every table, where `<table>` is the `entity` of the row, here `shop
   longest group that fits wins. If none fits, a notebook for the source schema is created once, for example
   `bronze_demo__shop.py`.
 - With the status `disabled` the jobs are commented out.
+- The file `<table>.pii.json` of a Bronze table is not made here: it holds the decisions of the data owner and has
+  [its own command](../governance.md#make-and-complete-the-files). It is not listed as a file without a row either. Needed
+  only with the plugin `governance`.
 - Nothing is deleted. The files of the source that no row makes are listed at the end. **After a change of `layers` or
   `silver_model` delete the listed old load job:** otherwise two jobs load the same table.
 - All DQ jobs run at 13:00 in the time zone `dq_timezone` of `databricks.yml`.

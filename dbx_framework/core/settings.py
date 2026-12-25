@@ -29,6 +29,8 @@ ENVIRONMENT_KEYS = {
     "secret_scope", "username_secret", "password_secret", "host_key_secret", SECRET_NAMES,
     "to", "cc",
     "connection", "database", "sf_url", "sf_account", "sf_warehouse",
+    # Who sees what (governance.json).
+    "full_access", "pii_readers", "all_rows_readers", "row_scopes",
 }
 
 

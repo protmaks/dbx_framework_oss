@@ -26,7 +26,8 @@ UNRELATED = ("pyspark", "databricks", "pandas", "openpyxl", "paramiko", "request
 MODULES = {
     "dbx_framework", "dbx_framework.config", "dbx_framework.config.connectors", "dbx_framework.connections",
     "dbx_framework.connections.snowflake_connection", "dbx_framework.core", "dbx_framework.core.settings",
-    "dbx_framework.plugins", "dbx_framework.plugins.snowflake", "dbx_framework.plugins.snowflake.plugin",
+    "dbx_framework.plugins", "dbx_framework.plugins.source", "dbx_framework.plugins.source.snowflake",
+    "dbx_framework.plugins.source.snowflake.plugin",
 }
 
 

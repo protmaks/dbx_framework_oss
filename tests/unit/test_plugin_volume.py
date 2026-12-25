@@ -5,7 +5,7 @@ import pytest
 
 from dbx_framework.config.distributions import load_distribution
 from dbx_framework.core.plugins import load_plugins
-from dbx_framework.plugins.volume.plugin import Volume
+from dbx_framework.plugins.delivery.volume.plugin import Volume
 from tests.conftest import ROOT
 
 
@@ -26,7 +26,7 @@ def files(folder):
 
 @pytest.mark.parametrize("env", ["dev", "uat", "prd"])
 def test_it_is_switched_on_in_every_environment(env):
-    assert "volume" in load_plugins(env).names("channel")
+    assert "volume" in load_plugins(env).names("delivery")
 
 
 @pytest.mark.parametrize("path", DISTRIBUTIONS, ids=lambda path: path.name)

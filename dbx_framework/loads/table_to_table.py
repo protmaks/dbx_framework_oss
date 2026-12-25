@@ -4,6 +4,8 @@ Used for Landing -> Bronze of file based flows (see volume_to_table). Reads only
 previous run (Delta stream, checkpoint, AvailableNow) and appends them insert-only; a replayed batch is a no-op.
 The contract is the "contract" list of the dataset config: one {"name", "type", "nullable"} entry per
 column, type in Spark JSON form ("string", "date", "decimal(18,10)").
+With the plugin governance on, the load stops before it reads anything when the data owner has not classified a column of
+the contract yet (dbx_framework/governance/pii_file.py): Bronze only adds rows, so a column left out would stay empty.
 Job task: python_file dbx_framework/loads/table_to_table.py, arguments in dbx_framework/loads/cli.py.
 """
 from pathlib import Path
@@ -13,9 +15,12 @@ import sys
 # Databricks runs the file through exec() without `__file__`; the script path is then argv[0].
 sys.path.insert(0, str(Path(globals().get("__file__", sys.argv[0])).resolve().parents[2]))
 
+from pyspark import cloudpickle  # noqa: E402
 from pyspark.sql import SparkSession, functions as F  # noqa: E402
 from pyspark.sql.types import StructType  # noqa: E402
 
+import dbx_framework  # noqa: E402
+from dbx_framework.core.plugins import governance_of  # noqa: E402
 from dbx_framework.loads import cli  # noqa: E402
 from dbx_framework.loads.volume_to_table import LND_TECHNICAL  # noqa: E402
 from dbx_framework.observability import LND_BRONZE, commits_after, latest_loads, load_run, step, table_version  # noqa: E402
@@ -88,8 +93,9 @@ def append_batch(batch, batch_id, contract, source, target_table, run_id):
     if batch.isEmpty():
         return
     lnd_only = [c for c in LND_TECHNICAL if c not in CARRIED_TO_BRONZE]
+    rows = normalize_to_contract(batch.drop(*lnd_only), contract_schema(contract), target_table, CARRIED_TO_BRONZE)
     (
-        normalize_to_contract(batch.drop(*lnd_only), contract_schema(contract), target_table, CARRIED_TO_BRONZE)
+        rows
         .withColumn("_ingested_at", F.current_timestamp())
         .withColumn("_source_system", F.lit(source))
         .withColumn("_run_id", F.lit(run_id))
@@ -99,9 +105,27 @@ def append_batch(batch, batch_id, contract, source, target_table, run_id):
     )
 
 
-def run(spark, source_table, target_table, contract, checkpoint_path, run_id, catalog):
-    """contract is the config column list, see contract_schema."""
+def protect_columns(spark, contract, target_table, governance):
+    """Tag the columns of the contract before the first row is written; stop when that is not possible yet."""
+    catalog, dataset = target_table.split(".", 1)
+    columns, classified = [c["name"] for c in contract], governance.classified_columns(dataset)
+    waiting = [c for c in columns if c.lower() not in classified]
+    if waiting:
+        raise ValueError(f"{dataset}: the data owner has to classify columns of the contract first: {waiting}. Nothing was "
+                         f"read, the rows stay in Landing for the next run")
+    if not spark.catalog.tableExists(target_table):
+        raise ValueError(f"{target_table} does not exist, so its columns cannot be tagged before the first rows: describe it "
+                         f"with CREATE TABLE in its table file {dataset.split('.')[1]}.sql and deploy")
+    governance.tag_columns(spark, catalog, dataset, columns)
+
+
+def run(spark, source_table, target_table, contract, checkpoint_path, run_id, catalog, governance=None):
+    """contract is the config column list, see contract_schema; governance the plugin that knows which columns are
+    classified (governance_of), None when it is switched off."""
     source = source_system(source_table)
+    # On serverless and Standard access mode foreachBatch runs in its own process, which may not find the files of the
+    # bundle: send the functions of the framework with the batch function instead of their names.
+    cloudpickle.register_pickle_by_value(dbx_framework)
     dataset = target_table.split(".", 1)[1]
     sources = latest_loads(spark, catalog, [source_table.split(".", 1)[1]])
     with load_run(spark, catalog, dataset, LOADER, run_id, target_table, step=LND_BRONZE, sources=sources) as record:
@@ -109,6 +133,8 @@ def run(spark, source_table, target_table, contract, checkpoint_path, run_id, ca
             # Landing is created by the first file Auto Loader ingests.
             record["inserted_rows"] = 0
             return
+        if governance:
+            protect_columns(spark, contract, target_table, governance)
         # foreachBatch runs in its own process on Standard access mode, so its counters cannot be returned:
         # the numbers come from the stream progress and the Delta history of the Bronze table instead.
         version_before = table_version(spark, target_table)
@@ -133,12 +159,13 @@ def run(spark, source_table, target_table, contract, checkpoint_path, run_id, ca
 
 
 def parse_args(argv=None):
-    return cli.parse_args(argv)
+    return cli.parse_args(argv, environment=True)
 
 
 def main(argv=None):
     args = parse_args(argv)
     config = cli.read_load_config(args, LOADER)
+    governance = governance_of(args.connector_env)
     run(
         SparkSession.builder.getOrCreate(),
         source_table=f"{args.catalog}.{config['source_table']}",
@@ -147,6 +174,7 @@ def main(argv=None):
         checkpoint_path=cli.checkpoint_path(config, args),
         run_id=args.run_id,
         catalog=args.catalog,
+        governance=governance,
     )
 
 

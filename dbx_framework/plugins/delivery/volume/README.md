@@ -1,6 +1,6 @@
 # volume
 
-Copies a file into a Unity Catalog Volume. Kind: `channel`. It does not depend on how the file was made.
+Copies a file into a Unity Catalog Volume. Kind: `delivery`. It does not depend on how the file was made.
 
 ## Settings
 
@@ -17,7 +17,7 @@ The plugin has no settings of its own. It reads these keys of the config it is c
 ```python
 from dbx_framework.core.plugins import load_plugins
 
-channel = load_plugins("dev").get("volume", "channel")
+channel = load_plugins("dev").get("volume", "delivery")
 result = channel.deliver(
     "/tmp/daily_sales.csv",
     {

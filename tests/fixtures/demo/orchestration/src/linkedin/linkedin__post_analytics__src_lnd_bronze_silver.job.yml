@@ -139,6 +139,8 @@ resources:
               - ${var.catalog}
               - --run-id
               - "{{job.run_id}}"
+              - --connector-env
+              - ${var.connector_env}
         - task_key: __log_bronze_SUCCESS
           depends_on:
             - task_key: bronze_linkedin__post_analytics

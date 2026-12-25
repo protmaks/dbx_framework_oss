@@ -9,7 +9,7 @@ import pytest
 
 from dbx_framework.core.plugins import load_plugins
 from dbx_framework.emailing_functions import build_html_email_content
-from dbx_framework.plugins.email.plugin import Email
+from dbx_framework.plugins.delivery.email.plugin import Email
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,7 +20,7 @@ LOGIN = {"secret_scope": "smtp", "username_secret": "user", "password_secret": "
 
 
 def test_it_uses_the_mail_server_of_the_environment(all_plugins):
-    assert load_plugins("dev", root=all_plugins).get("email", "channel").settings == RELAY
+    assert load_plugins("dev", root=all_plugins).get("email", "delivery").settings == RELAY
 
 
 def test_the_file_is_attached_to_the_message(tmp_path):
@@ -96,7 +96,7 @@ def test_only_a_temporary_failure_is_worth_repeating(error, transient):
 
 
 def test_it_loads_without_the_excel_code():
-    code = ("import sys, dbx_framework.plugins.email.plugin\n"
+    code = ("import sys, dbx_framework.plugins.delivery.email.plugin\n"
             "print([m for m in sys.modules if 'excel' in m or m in ('pandas', 'openpyxl')])")
     done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
     assert done.stdout.strip() == "[]"

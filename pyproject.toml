@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dbx-framework"
-version = "0.0.2"
+version = "0.0.3"
 description = "Reusable parts of a Databricks data framework: source readers, loaders and data quality checks"
 # Databricks Runtime 15.4, the version the tests run on.
 requires-python = ">=3.11"
@@ -14,7 +14,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-# The same as libraries in dbx_framework/plugins/snowflake/plugin.json.
+# The same as libraries in dbx_framework/plugins/source/snowflake/plugin.json.
 snowflake = ["cryptography>=42.0"]
 
 [tool.setuptools.packages.find]

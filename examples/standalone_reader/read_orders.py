@@ -6,7 +6,7 @@ Runs on a Databricks cluster that has the Snowflake connector for Spark: the log
 from pathlib import Path
 import sys
 
-from dbx_framework.plugins.snowflake.plugin import Snowflake
+from dbx_framework.plugins.source.snowflake.plugin import Snowflake
 
 
 # Databricks runs the file of a job through exec() without `__file__`; the script path is then argv[0].

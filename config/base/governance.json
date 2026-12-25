@@ -1,0 +1,9 @@
+{
+  "access_policies": {
+    "enabled": false
+  },
+  "classification": {
+    "enabled": false,
+    "auto_tag": []
+  }
+}

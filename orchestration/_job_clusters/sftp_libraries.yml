@@ -1,7 +1,7 @@
 variables:
   # The SFTP distribution jobs run on serverless, whose environment does not promise paramiko, so every one of them
   # installs this list (environments.spec.dependencies). Pinned to the version the tests run with; the same version is
-  # in dbx_framework/plugins/sftp/plugin.json and requirements-dev.txt.
+  # in dbx_framework/plugins/delivery/sftp/plugin.json and requirements-dev.txt.
   sftp_libraries:
     description: Libraries of every SFTP distribution job.
     type: complex

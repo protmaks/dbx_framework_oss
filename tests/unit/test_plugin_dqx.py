@@ -11,7 +11,7 @@ pytest.importorskip("pyspark")
 from dbx_framework.core import plugins  # noqa: E402
 from dbx_framework.core.plugins import PluginError, Registry, read_manifest  # noqa: E402
 from dbx_framework.dq.dqx import run_dq  # noqa: E402
-from dbx_framework.plugins.dqx.plugin import Dqx  # noqa: E402
+from dbx_framework.plugins.quality.dqx.plugin import Dqx  # noqa: E402
 from tests.conftest import ROOT  # noqa: E402
 from tests.unit.test_bronze_dq import dq_args, run_without_boundary  # noqa: E402
 
@@ -23,7 +23,7 @@ def test_the_manifest_names_the_library_the_dq_jobs_install():
     yaml = pytest.importorskip("yaml")
     path = ROOT / "orchestration" / "_job_clusters" / "dqx_libraries.yml"
     libraries = yaml.safe_load(path.read_text(encoding="utf-8"))["variables"]["dqx_libraries"]["default"]
-    manifest = read_manifest(ROOT / "dbx_framework" / "plugins" / "dqx")
+    manifest = read_manifest(ROOT / "dbx_framework" / "plugins" / "quality" / "dqx")
     assert list(manifest.libraries) == [library["pypi"]["package"] for library in libraries]
 
 
@@ -33,7 +33,7 @@ def test_it_loads_with_the_snowflake_plugin_switched_off(tmp_path):
     code = ("import sys\nfrom dbx_framework.core.plugins import load_plugins\n"
             f"names = load_plugins('dev', root={str(tmp_path)!r}).names('quality')\n"
             "import dbx_framework.dq.dqx.run_dq\n"
-            "print(names, [m for m in sys.modules if m.startswith(('dbx_framework.plugins.snowflake', 'cryptography'))\n"
+            "print(names, [m for m in sys.modules if m.startswith(('dbx_framework.plugins.source', 'cryptography'))\n"
             "              or m == 'dbx_framework.connections.snowflake_connection'])")
     done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
     assert done.stdout.splitlines()[-1] == "['dqx'] []"
@@ -62,7 +62,7 @@ def job(monkeypatch, tmp_path, failed):
     """Run the DQ job with a check that returns these failed rules; returns the check and the events it caused."""
     registry, seen = Registry(), []
     check = mock.Mock(return_value=([], failed))
-    registry.add(read_manifest(ROOT / "dbx_framework" / "plugins" / "dqx"), mock.Mock(check=check))
+    registry.add(read_manifest(ROOT / "dbx_framework" / "plugins" / "quality" / "dqx"), mock.Mock(check=check))
     registry.events.on("check_failed", lambda details: seen.append(dict(details)))
     monkeypatch.setattr(plugins, "load_plugins", {"dev": registry}.__getitem__)
     monkeypatch.setattr(run_dq, "SparkSession", mock.MagicMock())

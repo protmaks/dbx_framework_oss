@@ -4,7 +4,7 @@ dbx_framework._distribution_files. The columns of the other channels stay NULL.
     with file_distribution(spark, catalog, reporting_date=report_date, product="Sales",
                            distribution_name="daily_sales", job_name=job_name, run_id=run_id) as dist:
         dist.generate("gold_sales.daily_sales", "/tmp/daily_sales.csv")
-        dist.deliver("sftp", registry.get("sftp", "channel"), config, secret=...)
+        dist.deliver("sftp", registry.get("sftp", "delivery"), config, secret=...)
 
 dbx_framework/distribution.py runs a whole distribution this way.
 

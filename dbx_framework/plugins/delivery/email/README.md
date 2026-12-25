@@ -1,6 +1,6 @@
 # email
 
-Delivers a file as an email attachment. Kind: `channel`. It does not depend on how the file was made.
+Delivers a file as an email attachment. Kind: `delivery`. It does not depend on how the file was made.
 
 ## Settings
 
@@ -17,7 +17,7 @@ Delivers a file as an email attachment. Kind: `channel`. It does not depend on h
 ```python
 from dbx_framework.core.plugins import load_plugins
 
-channel = load_plugins("dev").get("email", "channel")
+channel = load_plugins("dev").get("email", "delivery")
 result = channel.deliver(
     "/tmp/daily_sales.xlsx",
     {

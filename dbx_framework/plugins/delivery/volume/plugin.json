@@ -1,7 +1,7 @@
 {
   "name": "volume",
   "version": "1.0.0",
-  "kind": "channel",
+  "kind": "delivery",
   "requires": [],
   "libraries": [],
   "config": ["volume_folder"]

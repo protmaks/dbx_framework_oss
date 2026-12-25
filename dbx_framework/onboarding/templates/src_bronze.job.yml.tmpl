@@ -29,6 +29,7 @@
               bronze_config: ${workspace.file_path}/<bronze_config>
               lnd_config: ${workspace.file_path}/<lnd_config>
               catalog: ${var.catalog}
+              connector_env: ${var.connector_env}
         - task_key: __log_bronze_SUCCESS
           depends_on:
             - task_key: bronze_<source>__<entity>

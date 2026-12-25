@@ -16,19 +16,45 @@ a row is removed in the source, the row Landing now produces has another start o
 
 The SQL is built here without spark, so unit tests can check it; build_scd2 runs it.
 """
+from dbx_framework.observability import log
 from dbx_framework.pipelines.scd2_columns import LND_ONLY, ignored_columns
 
 # Columns of the merged versions that are not Bronze columns.
 HELPERS = ("row_no",)
 
 
-def tracked_columns(lnd_columns, lnd, bronze):
-    """The Landing columns Bronze keeps, in Landing order: not the _dbx_* columns, the version columns, ignore_changes_in."""
+def with_classified(bronze, governance):
+    """The Bronze config with the key classified: the lower case names of the columns that may go to Bronze.
+
+    governance: the plugin of the environment (governance_of in dbx_framework/core/plugins.py); None, when it is
+    switched off, leaves the config as it is and every column goes to Bronze. The build and its DQ both use it, so they
+    expect the same columns.
+    """
+    if governance is None:
+        return bronze
+    return {**bronze, "classified": governance.classified_columns(bronze["target_table"])}
+
+
+def _source_columns(lnd_columns, lnd, bronze):
+    """The Landing columns that are data: not the _dbx_* columns, the version columns, ignore_changes_in."""
     unknown = sorted(set(bronze["casts"]) - set(lnd_columns))
     if unknown:
         raise ValueError(f"casts name columns {bronze['source_table']} lacks: {unknown}")
     not_tracked = {*LND_ONLY, *ignored_columns(lnd)}
     return [c for c in lnd_columns if c not in not_tracked]
+
+
+def waiting_columns(lnd_columns, lnd, bronze):
+    """The Landing columns left out of Bronze until the owner of the data classifies them, in Landing order."""
+    if "classified" not in bronze:
+        return []
+    return [c for c in _source_columns(lnd_columns, lnd, bronze) if c.lower() not in bronze["classified"]]
+
+
+def tracked_columns(lnd_columns, lnd, bronze):
+    """The Landing columns Bronze keeps, in Landing order."""
+    waiting = waiting_columns(lnd_columns, lnd, bronze)
+    return [c for c in _source_columns(lnd_columns, lnd, bronze) if c not in waiting]
 
 
 def bronze_columns(lnd_columns, lnd, bronze):
@@ -42,7 +68,8 @@ def versions_sql(lnd_table, lnd_columns, lnd, bronze):
     """SELECT of the Bronze rows the Landing table produces now: its versions, merged where nothing tracked changed."""
     keys = ", ".join(bronze["business_keys"])
     casts = bronze["casts"]
-    not_tracked_sql = ", ".join(f"`{c}`" for c in [*LND_ONLY, *sorted(ignored_columns(lnd))])
+    not_tracked_sql = ", ".join(f"`{c}`" for c in [
+        *LND_ONLY, *sorted(ignored_columns(lnd)), *waiting_columns(lnd_columns, lnd, bronze)])
     version_start, version_end, open_end = lnd["version_start"], lnd["version_end"], lnd["version_open_end"]
     typed_columns = ",\n    ".join(f"CAST({c} AS {casts[c]}) AS {c}" if c in casts else c
                                    for c in tracked_columns(lnd_columns, lnd, bronze))
@@ -121,12 +148,36 @@ WHEN NOT MATCHED BY SOURCE AND t.__STATUS <> 'DELETED' THEN UPDATE SET
   __END_AT = coalesce(t.__END_AT, TIMESTAMP '{deleted_at}')"""
 
 
-def build_scd2(spark, lnd_table, bronze_table, lnd, bronze):
-    """Bring <bronze_table> up to the versions of <lnd_table>; returns the SQL run."""
+def _check_waiting(waiting, existing, bronze):
+    """Stop when Bronze cannot be built without the waiting columns."""
+    keys = [c for c in waiting if c in bronze["business_keys"]]
+    if keys:
+        raise ValueError(f"{bronze['target_table']}: its business keys are not classified yet: {keys}")
+    # Left out, they would keep old values in the rows Bronze has and be empty in the new ones.
+    loaded = {c.lower() for c in existing}
+    stale = [c for c in waiting if c.lower() in loaded]
+    if stale:
+        raise ValueError(f"{bronze['target_table']} already holds columns that are not classified yet: {stale}. "
+                         f"The data owner has to classify them before the next build")
+
+
+def build_scd2(spark, lnd_table, bronze_table, lnd, bronze, governance):
+    """Bring <bronze_table> up to the versions of <lnd_table>; returns the SQL run and the columns left out of Bronze.
+
+    governance: the plugin of the environment, None when it is switched off (with_classified). With it a column its
+    data owner has not classified yet, such as a new one of the source, stays in Landing. Once it is classified, the next
+    build adds it to Bronze and fills it for every version Landing has.
+    """
+    bronze = with_classified(bronze, governance)
     lnd_df = spark.table(lnd_table)
+    existing = spark.table(bronze_table).columns if spark.catalog.tableExists(bronze_table) else None
+    waiting = waiting_columns(lnd_df.columns, lnd, bronze)
+    if waiting:
+        _check_waiting(waiting, existing or [], bronze)
+        log(f"WARNING {bronze_table}: not loaded, the data owner has to classify them first: {', '.join(waiting)}")
     columns = bronze_columns(lnd_df.columns, lnd, bronze)
     select = versions_sql(lnd_table, lnd_df.columns, lnd, bronze)
-    if not spark.catalog.tableExists(bronze_table):
+    if existing is None:
         sql = create_sql(bronze_table, select)
     else:
         # The snapshot time of Landing: every row of a full_reload carries it, a delta Landing removes nothing.
@@ -134,6 +185,18 @@ def build_scd2(spark, lnd_table, bronze_table, lnd, bronze):
         if deleted_at is None:
             # An empty Landing would mark every version of Bronze removed: far more likely a failed load.
             raise ValueError(f"{lnd_table} is empty: not marking every version of {bronze_table} removed")
-        sql = merge_sql(bronze_table, select, columns, spark.table(bronze_table).columns, bronze, deleted_at)
+        sql = merge_sql(bronze_table, select, columns, existing, bronze, deleted_at)
+    if governance:
+        # Everything new is made empty and tagged first, so personal data is masked from its first row. A build that dies
+        # in between leaves an empty table or column, which the next one fills with its MERGE.
+        if existing is None:
+            spark.sql(f"CREATE TABLE {bronze_table} AS\nSELECT * FROM (\n{select}\n) LIMIT 0")
+            sql = f"INSERT INTO {bronze_table}\n{select}"
+        else:
+            added = [f"`{c}` {bronze['casts'].get(c) or lnd_df.schema[c].dataType.simpleString()}"
+                     for c in tracked_columns(lnd_df.columns, lnd, bronze) if c not in existing]
+            if added:
+                spark.sql(f"ALTER TABLE {bronze_table} ADD COLUMNS ({', '.join(added)})")
+        governance.tag_columns(spark, bronze_table.split(".", 1)[0], bronze["target_table"], columns)
     spark.sql(sql)
-    return sql
+    return sql, waiting

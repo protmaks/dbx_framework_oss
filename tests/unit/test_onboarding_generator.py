@@ -164,6 +164,7 @@ def test_files_no_row_makes_are_listed_and_kept(write, root, capsys):
     generate(write(FULL), root)
     old_job = f"{SRC_JOBS}/demo__{TABLE}__src_lnd_bronze_silver.job.yml"
     (root / f"{LND}/{TABLE}/{TABLE}.sql").write_text("-- table file", encoding="utf-8")  # not of the generator
+    (root / f"{BRONZE}/{TABLE}/{TABLE}.pii.json").write_text("{}", encoding="utf-8")  # of the data owner
     capsys.readouterr()
     generate(write(DELTA), root)  # without Silver the job has another name
     listed = [line for line in capsys.readouterr().out.splitlines() if line.startswith("no row makes it")]

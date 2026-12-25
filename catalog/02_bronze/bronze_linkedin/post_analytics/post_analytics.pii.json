@@ -1,0 +1,10 @@
+{
+  "owner": "marketing_data_owner",
+  "approved_on": "2026-12-25",
+  "columns": [
+    {"name": "row_number", "status": "not_personal"},
+    {"name": "column_a", "status": "not_personal"},
+    {"name": "column_b", "status": "not_personal"},
+    {"name": "column_c", "status": "not_personal"}
+  ]
+}

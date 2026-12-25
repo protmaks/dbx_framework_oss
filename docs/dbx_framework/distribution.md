@@ -7,9 +7,9 @@ in `<catalog>.dbx_framework._distribution_files`:
 
 | Channel plugin | `channel` | Its own columns |
 |---|---|---|
-| [`email`](../../dbx_framework/plugins/email/README.md) | `EMAIL` | `sender`, `to_recipients`, `cc_recipients`, `subject`, `message_id` |
-| [`sftp`](../../dbx_framework/plugins/sftp/README.md) | `SFTP` | `sftp_host`, `remote_path` |
-| [`volume`](../../dbx_framework/plugins/volume/README.md) | `VOLUME` | `volume_path` (also set by `archive`) |
+| [`email`](../../dbx_framework/plugins/delivery/email/README.md) | `EMAIL` | `sender`, `to_recipients`, `cc_recipients`, `subject`, `message_id` |
+| [`sftp`](../../dbx_framework/plugins/delivery/sftp/README.md) | `SFTP` | `sftp_host`, `remote_path` |
+| [`volume`](../../dbx_framework/plugins/delivery/volume/README.md) | `VOLUME` | `volume_path` (also set by `archive`) |
 
 Every channel writes to the same table: the columns of the other channels stay NULL.
 
@@ -62,7 +62,7 @@ Code that does not fit the shared notebook delivers through the same plugins and
 from dbx_framework.core.plugins import load_plugins
 from dbx_framework.distribution_log import file_distribution
 
-channel = load_plugins("dev").get("email", "channel")
+channel = load_plugins("dev").get("email", "delivery")
 with file_distribution(
     spark, catalog,
     reporting_date="2026-12-10",

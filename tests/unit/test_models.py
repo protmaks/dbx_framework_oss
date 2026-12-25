@@ -2,6 +2,7 @@
 import ast
 import re
 from pathlib import PurePosixPath
+from unittest import mock
 
 import pytest
 
@@ -134,6 +135,22 @@ def test_file_comment_wins_over_model_sql(tmp_path):
 def test_invalid_model_files_are_rejected(tmp_path, text, message):
     with pytest.raises(ValueError, match=message):
         m.with_file(BARE, table_file(tmp_path, text))
+
+
+@pytest.mark.parametrize("current_hash, synced", [(None, True), ("same", False)])
+def test_a_recreated_model_gets_its_tags_back(monkeypatch, current_hash, synced):
+    """CREATE OR REPLACE may drop the tags, and the masks of personal data hang on them."""
+    text = "CREATE OR REPLACE VIEW silver_x.customer (customer_id) AS SELECT 1"
+    if current_hash == "same":
+        current_hash = m.definition_hash(m.parse_model(text, "main"), m.VIEW)
+    order = mock.MagicMock()
+    monkeypatch.setattr(m, "with_file", lambda model: model)
+    monkeypatch.setattr(m, "existing", lambda *args: (m.VIEW_TYPE, current_hash))
+    monkeypatch.setattr(m.table_files, "sync_object", order.sync)
+    m.apply(order.spark, "main", text, m.VIEW)
+    assert [call.args[2] for call in order.sync.call_args_list] == (["silver_x.customer"] if synced else [])
+    if synced:
+        assert [call[0] for call in order.mock_calls][-1] == "sync"  # after the CREATE
 
 
 # Model notebooks: catalog/<layer>/silver_<domain>/<model>/<model>.py with MODEL_SQL.

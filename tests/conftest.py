@@ -28,7 +28,7 @@ def all_plugins(tmp_path_factory):
     """The root of a fictional project whose dev has every plugin of the framework switched on, whatever this project
     uses: load_plugins("dev", root=all_plugins). Read only."""
     root = tmp_path_factory.mktemp("all_plugins")
-    names = [path.parent.name for path in (ROOT / "dbx_framework" / "plugins").glob("*/plugin.json")]
+    names = [path.parent.name for path in (ROOT / "dbx_framework" / "plugins").glob("*/*/plugin.json")]
     files = {
         "plugins.json": {"enabled": dict.fromkeys(names, True)},
         "email.json": {"smtp_server": "smtp.example.com", "smtp_port": 25, "starttls": False, "use_ssl": False},

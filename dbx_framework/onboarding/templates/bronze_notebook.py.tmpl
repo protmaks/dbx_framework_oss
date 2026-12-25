@@ -12,6 +12,7 @@ import pprint
 sys.path.insert(0, os.path.abspath("../../.."))
 
 from dbx_framework.config.configs import load_load_config
+from dbx_framework.core.plugins import governance_of
 from dbx_framework.ddl.columns import sync_object
 from dbx_framework.observability import latest_loads
 from dbx_framework.pipelines.scd2 import build_scd2
@@ -22,15 +23,19 @@ from dbx_framework.pipelines.scd2 import build_scd2
 dbutils.widgets.text("catalog", "<catalog>")
 dbutils.widgets.text("lnd_config", "")
 dbutils.widgets.text("bronze_config", "")
+dbutils.widgets.text("connector_env", "")
 
 catalog = dbutils.widgets.get("catalog")
 lnd_config = dbutils.widgets.get("lnd_config")
 bronze_config = dbutils.widgets.get("bronze_config")
+connector_env = dbutils.widgets.get("connector_env")
 
 bronze = load_load_config(bronze_config, "bronze")
 lnd = load_load_config(lnd_config, "lnd")
+governance = governance_of(connector_env)
 
 print(f"--- catalog: {catalog}")
+print(f"--- connector_env: {connector_env}")
 
 print(f"\n--- lnd_config:")
 pprint.pprint(f"{lnd}")
@@ -70,7 +75,9 @@ print(f"lnd load: {lnd_sources}")
 # DBTITLE 1,merge versions
 # The first run creates the table; later runs MERGE the versions of the new Landing into the Bronze history, so a
 # version the source removed is found by comparison and marked DELETED.
-print(build_scd2(spark, lnd_table, bronze_table, lnd, bronze))
+# waiting: the columns its data owner has not classified yet, they stay in Landing (docs/dbx_framework/governance.md).
+sql, waiting = build_scd2(spark, lnd_table, bronze_table, lnd, bronze, governance)
+print(sql)
 
 # COMMAND ----------
 
@@ -89,5 +96,6 @@ sync_object(spark, catalog, bronze["target_table"])
 # DBTITLE 1, exit
 dbutils.notebook.exit(json.dumps({
     "sources": lnd_sources,
+    "metrics": {"unclassified_columns": waiting} if waiting else {},
     "total_rows": spark.table(bronze_table).count(),
 }))

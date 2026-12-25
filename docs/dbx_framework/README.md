@@ -10,6 +10,7 @@ Databricks bundle. Guides:
 - [Excel and CSV](excel.md): save a Spark table or load an Excel sheet.
 - [Email](email.md): create HTML content, prepare attachments and send a message.
 - [Distribution log](distribution.md): deliver a file by email, SFTP or to a Volume and log it.
+- [Personal data and access](governance.md): classify the columns of Bronze, mask columns, filter rows.
 - [Settings](settings.md): servers, accounts and recipients per environment.
 - [Plugins](plugins.md): add an optional part of the framework as a folder.
 - [Complete report example](email_excel.md): use both modules in one notebook.

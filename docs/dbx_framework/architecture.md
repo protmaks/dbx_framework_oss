@@ -14,6 +14,7 @@ The examples use a fictional source system `demo` with one table, `SHOP.ORDERS_H
 - [Gold](#gold)
 - [Distributions](#distributions)
 - [Data quality](#data-quality)
+- [Personal data and access](#personal-data-and-access)
 - [Jobs](#jobs)
 - [Logs and service tables](#logs-and-service-tables)
 - [Tags and lineage](#tags-and-lineage)
@@ -229,6 +230,20 @@ examples of the wrong rows in `_dq_issues`.
 
 Setup: [dq/README.md](../../dq/README.md), engines: [dbx_framework/dq/README.md](../../dbx_framework/dq/README.md).
 
+## Personal data and access
+
+A column with personal data has the tag `pii`, and everything else follows from the tag:
+
+- **The data owner decides** about every column of a Bronze table once, in the file `<table>.pii.json` next to its config.
+  The loads take only the columns with a decision and tag them from this file. A new column of the source stays in Landing
+  until it is classified. In the other layers the tag is in the table file.
+- **Policies of Unity Catalog** on the whole catalog hide tagged columns and the rows of other scopes. They are
+  evaluated for the user of the query, also through a view, so a new table or view needs no rule of its own.
+- **Copies count too.** The columns of the service tables that keep rows are masked, and a deploy fails when somebody
+  can read Landing or the files around the policies.
+
+Setup: [governance.md](governance.md).
+
 ## Jobs
 
 One source table is one job. It goes as far as the table is needed, usually from the source to Silver:
@@ -252,8 +267,8 @@ A job only decides when a step runs, on what compute and after which step. What 
 
 | Step | What runs | What it gets |
 |---|---|---|
-| loader | `dbx_framework/loads/<loader>.py` | `--config`, `--catalog`, `--run-id`; a loader of a database also `--connector-config` |
-| notebook | `catalog/<layer>/<schema>/<object>/<object>.py` | parameters: `catalog` and its own ones, such as `materialization` or `from_date` |
+| loader | `dbx_framework/loads/<loader>.py` | `--config`, `--catalog`, `--run-id`; a loader of a database also `--connector-config`; `table_to_table` also `--connector-env`, whose plugins it uses |
+| notebook | `catalog/<layer>/<schema>/<object>/<object>.py` | parameters: `catalog` and its own ones, such as `materialization` or `from_date`; a Bronze notebook also `connector_env` |
 
 A step gives back two things: it succeeds or fails, and its row in `_load_log` says what it did. A loader writes the
 numbers into the row itself, a notebook returns them with `dbutils.notebook.exit`.
@@ -320,9 +335,10 @@ Setup: [settings.md](settings.md).
 
 ## Plugins
 
-Parts that not everyone needs are plugins: connections to sources, export formats, delivery channels, quality engines
-and notifications. A plugin is a folder `dbx_framework/plugins/<name>/` with a description (`plugin.json`) and code
-(`plugin.py`). It is switched on per environment in `plugins.json`.
+Parts that not everyone needs are plugins: connections to sources, export formats, delivery channels, quality engines,
+notifications and the protection of personal data. A plugin is a folder `dbx_framework/plugins/<kind>/<name>/`, for
+example `delivery/sftp/`, with a description (`plugin.json`) and code (`plugin.py`). It is switched on per environment in
+`plugins.json`.
 
 - The description and the settings are checked before the code is imported, so a plugin that is off needs neither its
   libraries nor its settings.

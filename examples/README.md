@@ -7,7 +7,7 @@ Two small projects. Each installs the framework with pip and uses one part of it
 
 | Example | Part of the framework | Installed with it | Provided by the cluster |
 |---|---|---|---|
-| [standalone_reader](standalone_reader/) | `dbx_framework.plugins.snowflake.plugin`: `Snowflake` | `cryptography` | Spark, `databricks-sdk`, the Snowflake connector for Spark |
+| [standalone_reader](standalone_reader/) | `dbx_framework.plugins.source.snowflake.plugin`: `Snowflake` | `cryptography` | Spark, `databricks-sdk`, the Snowflake connector for Spark |
 | [standalone_validator](standalone_validator/) | `dbx_framework.dq.sql.run_dq`: `find_checks`, `run_check`, `report` | nothing | Spark |
 
 Copy the folder of an example to start a project of your own, and replace the path in its `requirements.txt` with the
@@ -36,7 +36,7 @@ Runs on a Databricks cluster that has the Snowflake connector for Spark:
 
 1. Install `requirements.txt` on the cluster.
 2. Set the account, the secret scope and the names of the secrets in `connector.json`: the keys are in the
-   [README of the plugin](../dbx_framework/plugins/snowflake/README.md#settings). The file never holds a secret itself.
+   [README of the plugin](../dbx_framework/plugins/source/snowflake/README.md#settings). The file never holds a secret itself.
 3. Set `QUERY` in `read_orders.py` and run the file.
 
 ## Tests

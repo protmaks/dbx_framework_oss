@@ -172,6 +172,9 @@ def apply(spark, catalog, text, materialization):
     for statement in sql:
         print(statement.split("\n", 1)[0], flush=True)
         spark.sql(statement)
+    if action in ("created", "replaced"):
+        # CREATE OR REPLACE may drop the tags of the columns, and with them the masks (dbx_framework/governance).
+        table_files.sync_object(spark, catalog, model.name)
     print(f"{catalog}.{model.name}: {materialization}, {action}", flush=True)
     result = {"metrics": {"materialization": materialization, "action": action}}
     if materialization == TABLE:

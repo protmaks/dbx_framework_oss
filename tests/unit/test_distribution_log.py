@@ -8,9 +8,9 @@ from unittest import mock
 import pytest
 
 from dbx_framework import distribution_log as dl, emailing_functions, sftp_functions
-from dbx_framework.plugins.email.plugin import Email
-from dbx_framework.plugins.sftp.plugin import Sftp
-from dbx_framework.plugins.volume.plugin import Volume
+from dbx_framework.plugins.delivery.email.plugin import Email
+from dbx_framework.plugins.delivery.sftp.plugin import Sftp
+from dbx_framework.plugins.delivery.volume.plugin import Volume
 
 DDL = Path(__file__).resolve().parents[2] / "dbx_framework" / "ddl" / "ddl_dbx_framework.sql"
 

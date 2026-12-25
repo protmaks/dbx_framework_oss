@@ -64,7 +64,7 @@ def load_distribution(common_path, env, registry, *, root=ROOT):
     missing = [key for key in REQUIRED_KEYS if not str(config.get(key) or "").strip()]
     if missing:
         raise ValueError(f"{where} has no {', '.join(missing)}")
-    registry.get(config["type"], "channel")
+    registry.get(config["type"], "delivery")
     manifest = registry.manifests[config["type"]]
     unknown = sorted(set(config) - DISTRIBUTION_KEYS - {
         *manifest.config_keys, *manifest.required_settings, *manifest.optional_settings})

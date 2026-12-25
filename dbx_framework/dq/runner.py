@@ -13,7 +13,7 @@ import json
 from pyspark.sql import SparkSession, functions as F
 
 from dbx_framework.config.configs import load_load_config, read_json
-from dbx_framework.core.plugins import connect_source
+from dbx_framework.core.plugins import connect_source, environment_of, governance_of
 from dbx_framework.dq.inputs import (
     FRESHNESS_DAYS, SAMPLE_ROWS, Scope, bronze_through, diff_inputs, differing_days, dq_config, dq_inputs, input_totals, ordered,
     sample_buckets, validate, with_dq_config,
@@ -26,6 +26,7 @@ from dbx_framework.dq.source_queries import (
     START, SYSTEM_DAY, counts_query, diff_query, sample_query, schema_query, stats_query,
 )
 from dbx_framework.observability import SRC_LND, LND_BRONZE, log, step, table_version
+from dbx_framework.pipelines.scd2 import with_classified
 
 
 # The loader of the Landing config the DQ job passes (--config): the source and its versions.
@@ -200,6 +201,8 @@ def run(args, dq_type, plan, check_input, spark=None):
                       check_input="load_log")], [])
         scope = dq_scope(config, completed_through, checked_at, args.period_from, args.period_to, args.sample_bucket)
         window_from, window_to = date.fromisoformat(scope.lower[:10]), date.fromisoformat(scope.upper[:10])
+        # The columns the build left out for the data owner are no difference from the source.
+        config = with_classified(config, governance_of(environment_of(args.connector_config)))
         read = connect_source(SOURCE, spark, args.connector_config)
         source, scope, columns = read_source(read, config, scope)
         log(f"DQ {target_table}: Bronze version {version} through {completed_through}, scope {scope._asdict()}")

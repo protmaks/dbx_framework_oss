@@ -3,6 +3,7 @@ catalog/<layer>/<schema>/<schema>.sql by the name of the schema. Every file is i
 is a no-op and a new schema needs only its DDL file. {{catalog}} in a file is replaced with --catalog.
 Then the table files catalog/<layer>/<schema>/<object>/<object>.sql (dbx_framework/ddl/columns.py): not run as written,
 but compared with the catalog, so managed tables are created and only differing comments and tags are altered.
+With the plugin governance on, the access policies and Data Classification of config/<env>/governance.json are applied too.
 Business models (notebooks catalog/<layer>/<schema>/<model>/<model>.py) are not applied here: each runs in its own job
 (dbx_framework/models.py), as a view recreated only when its MODEL_SQL changed, or as a table.
 Job: orchestration/framework/dbx_framework__ddl.job.yml, started after every `bundle deploy` by the postdeploy hook in databricks.yml.
@@ -18,6 +19,7 @@ ROOT = Path(globals().get("__file__", sys.argv[0])).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from dbx_framework.core import layout  # noqa: E402
+from dbx_framework.core.plugins import governance_of  # noqa: E402
 from dbx_framework.observability import log  # noqa: E402
 
 
@@ -73,7 +75,14 @@ def run(spark, catalog, owner_service_principal, *, distribution_env, root=ROOT)
     # Imported here: columns imports statements from this module.
     from dbx_framework.ddl import columns
 
+    governance = governance_of(distribution_env, root)
+    if governance:
+        # Before the tags: a column that gets the tag pii is masked from that moment.
+        governance.protect(spark, catalog, owner_service_principal)
     columns.run(spark, catalog, root)
+    if governance:
+        # After the table files: they create tables and columns, still empty.
+        governance.tag_tables(spark, catalog, root)
 
     from dbx_framework.distribution_schedule import sync_schedule
 
@@ -84,6 +93,10 @@ def run(spark, catalog, owner_service_principal, *, distribution_env, root=ROOT)
     )
 
     sync_schedule(spark, catalog, root, distribution_env)
+
+    if governance:
+        # Last: it fails the deploy, everything else is in place by then.
+        governance.check_access(spark, catalog, owner_service_principal)
 
 
 def parse_args(argv=None):

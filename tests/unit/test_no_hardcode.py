@@ -23,7 +23,7 @@ SCANNED = (
 )
 # The tests of the real tables and settings stay with the project: they may name it, and are not exported.
 COMPANY_TESTS = "tests/company"
-PLUGINS = {path.parent.name for path in (ROOT / "dbx_framework" / "plugins").glob("*/plugin.json")}
+PLUGINS = {path.parent.name for path in (ROOT / "dbx_framework" / "plugins").glob("*/*/plugin.json")}
 # Not names of the project: the package itself, its plugins with the keys of their APIs (<plugin>-apikey) and ordinary
 # words that are also a value of a filter.
 ALLOWED = {"dbx_framework", "confirmed", *PLUGINS, *(f"{name}-apikey" for name in PLUGINS)}

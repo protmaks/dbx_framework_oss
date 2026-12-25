@@ -21,6 +21,8 @@ source system -> Landing -> Bronze -> Silver -> Gold -> file -> recipient
   finished part, so a failed load continues from there.
 - **Onboarding from a workbook.** One row in Excel describes a source table, a generator makes its settings and jobs.
 - **Data quality.** Bronze is compared with the source (DQX), Silver and Gold are checked with SQL files.
+- **Personal data.** The data owner classifies every column once, a new one stays out of Bronze until then. Columns with
+  personal data are masked and rows filtered by Unity Catalog policies. A plugin, so it can be switched off.
 - **Distributions.** A table goes to a recipient as CSV or Excel, and every delivery is logged.
 - **Plugins.** Snowflake, DQX, Excel, email, SFTP and Volume are separate folders, switched on per environment.
 - **Logs, tags and lineage** in service tables of the schema `dbx_framework`.
@@ -112,6 +114,8 @@ they use stays in `tests/fixtures/demo/`.
 ## Documentation
 
 - [Architecture](docs/dbx_framework/architecture.md): how it works and why, start here.
+- [Personal data and access](docs/dbx_framework/governance.md): classify the columns of Bronze; masks and row filters
+  are off until you create the tags and groups.
 - [All guides](docs/README.md)
 - [Rules for new files](.github/copilot-instructions.md): names, folders and job settings, for people and coding
   assistants.

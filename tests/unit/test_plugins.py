@@ -37,10 +37,10 @@ def site(tmp_path, monkeypatch):
     class Site:
         root = tmp_path
 
-        def plugin(self, name, code=CHANNEL, **manifest):
-            folder = package / name
-            folder.mkdir()
-            data = {"name": name, "version": "1.0.0", "kind": "channel", **manifest}
+        def plugin(self, name, code=CHANNEL, folder="delivery", **manifest):
+            folder = package / folder / name
+            folder.mkdir(parents=True)
+            data = {"name": name, "version": "1.0.0", "kind": "delivery", **manifest}
             (folder / "plugin.json").write_text(json.dumps(data), encoding="utf-8")
             (folder / "plugin.py").write_text(code, encoding="utf-8")
 
@@ -63,8 +63,8 @@ def test_a_plugin_needs_only_its_folder_and_a_line_in_the_config(site):
     site.config("base/share.json", {"folder": "/base"})
     site.config("dev/share.json", {"folder": "/dev"})
     registry = site.load()
-    assert registry.names("channel") == ["share"]
-    assert registry.get("share", "channel").deliver("a.csv") == "/dev/a.csv"
+    assert registry.names("delivery") == ["share"]
+    assert registry.get("share", "delivery").deliver("a.csv") == "/dev/a.csv"
 
 
 def test_an_environment_switches_one_plugin_off(site):
@@ -73,16 +73,16 @@ def test_an_environment_switches_one_plugin_off(site):
     site.config("base/plugins.json", {"enabled": {"one": True, "two": True}})
     site.config("dev/plugins.json", {"enabled": {"two": False}})
     registry = site.load()
-    assert registry.names("channel") == ["one"]
+    assert registry.names("delivery") == ["one"]
     with pytest.raises(PluginError, match="'two' is not enabled; enabled: one"):
-        registry.get("two", "channel")
-    with pytest.raises(PluginError, match="of kind 'channel', not 'exporter'"):
+        registry.get("two", "delivery")
+    with pytest.raises(PluginError, match="of kind 'delivery', not 'exporter'"):
         registry.get("one", "exporter")
 
 
 def test_required_plugins_are_loaded_first(site):
     site.plugin("a_mail", requires=["z_excel"], code=CHANNEL + "\nSEEN = []\n"
-                "def create(settings, registry):\n    registry.get('z_excel', 'channel')\n    return Channel(settings)\n")
+                "def create(settings, registry):\n    registry.get('z_excel', 'delivery')\n    return Channel(settings)\n")
     site.plugin("z_excel")
     site.config("base/plugins.json", {"enabled": {"a_mail": True, "z_excel": True}})
     assert list(site.load().manifests) == ["z_excel", "a_mail"]
@@ -119,10 +119,10 @@ def test_wrong_settings_fail_before_any_plugin_code_runs(site, settings, message
     ({"librarys": []}, r"unknown keys \['librarys'\]"),
 ])
 def test_a_wrong_manifest_is_rejected(site, manifest, message):
-    site.plugin("share", **{"kind": "channel", **manifest} if "name" not in manifest else {})
+    site.plugin("share", **{"kind": "delivery", **manifest} if "name" not in manifest else {})
     if "name" in manifest:
-        path = site.root / PACKAGE / "share" / "plugin.json"
-        path.write_text(json.dumps({"version": "1", "kind": "channel", **manifest}), encoding="utf-8")
+        path = site.root / PACKAGE / "delivery" / "share" / "plugin.json"
+        path.write_text(json.dumps({"version": "1", "kind": "delivery", **manifest}), encoding="utf-8")
     site.config("base/plugins.json", {"enabled": {"share": True}})
     with pytest.raises(PluginError, match=message):
         site.load()
@@ -169,12 +169,27 @@ def test_an_enabled_plugin_without_a_folder_is_rejected(site):
         site.load()
 
 
+def test_a_plugin_in_the_folder_of_another_kind_is_rejected(site):
+    site.plugin("share", folder="exporter")
+    site.config("base/plugins.json", {"enabled": {"share": True}})
+    with pytest.raises(PluginError, match="kind 'delivery' belongs in the folder delivery/, not exporter/"):
+        site.load()
+
+
+def test_a_name_is_used_by_one_plugin_only(site):
+    site.plugin("share")
+    site.plugin("share", folder="exporter", kind="exporter")
+    site.config("base/plugins.json", {"enabled": {"share": True}})
+    with pytest.raises(PluginError, match="'share' is in several folders, its name must be unique"):
+        site.load()
+
+
 def test_a_plugin_subscribes_to_events(site):
     site.plugin("share", code=CHANNEL + "\nSEEN = []\ndef subscribe(events, settings):\n"
                                         "    events.on('delivery_sent', SEEN.append)\n")
     site.config("base/plugins.json", {"enabled": {"share": True}})
     site.load().events.emit(DELIVERY_SENT, file_name="a.csv")
-    assert [dict(d) for d in sys.modules[f"{PACKAGE}.share.plugin"].SEEN] == [{"file_name": "a.csv"}]
+    assert [dict(d) for d in sys.modules[f"{PACKAGE}.delivery.share.plugin"].SEEN] == [{"file_name": "a.csv"}]
 
 
 def test_a_handler_can_neither_change_the_details_nor_fail_the_run(capsys):

@@ -24,14 +24,17 @@ from dbx_framework.config.configs import read_json
 CHECKPOINT_ROOT = "dbx_framework/checkpoints"
 
 
-def parse_args(argv=None, connector=False, backfill=False, dq=False):
-    """Arguments of a load task; connector adds the Snowflake-only argument, dq the DQ ones."""
+def parse_args(argv=None, connector=False, backfill=False, dq=False, environment=False):
+    """Arguments of a load task; connector adds the Snowflake-only argument, dq the DQ ones, environment the one of a
+    loader that asks for a plugin."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, help="catalog/<layer>/<schema>/<table>/<table>.json")
     parser.add_argument("--catalog", required=True)
     parser.add_argument("--run-id", required=True)
     if connector:
         parser.add_argument("--connector-config", required=True)
+    if environment:
+        parser.add_argument("--connector-env", required=True, help="dev, uat or prd: config/<env>/plugins.json")
     if backfill:
         parser.add_argument("--backfill-from", default="", help="rewind history watermark before this timestamp")
     if dq:

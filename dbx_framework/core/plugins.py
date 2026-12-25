@@ -1,15 +1,18 @@
 """Plugins: optional parts of the framework, one folder each, switched on per environment.
 
-dbx_framework/plugins/<name>/plugin.json, the manifest:
+The folders are grouped by the kind of the plugin. A name is unique over all kinds: the settings and the code that asks
+for a plugin use the name alone.
+
+dbx_framework/plugins/<kind>/<name>/plugin.json, the manifest:
     {
-      "name": "my_channel", "version": "1.0.0", "kind": "channel",
+      "name": "my_channel", "version": "1.0.0", "kind": "delivery",
       "requires": [],                            other plugins it needs
       "libraries": ["some-package>=1.0,<2"],     PyPI packages of the jobs that use it; one pinned with == is shown
                                                  after the version of the plugin: 1.0.0+0.16.0 (full_version)
       "settings": {"required": ["server"], "optional": ["timeout"]},
-      "config": ["folder"]                       channels: keys it reads from the config of a distribution
+      "config": ["folder"]                       delivery: keys it reads from the config of a distribution
     }
-dbx_framework/plugins/<name>/plugin.py:
+dbx_framework/plugins/<kind>/<name>/plugin.py:
     create(settings, registry) -> the plugin object, with the methods of its kind (KINDS)
     subscribe(events, settings)   optional, dbx_framework/core/events.py
 
@@ -36,10 +39,12 @@ PACKAGE = "dbx_framework.plugins"
 KINDS = {
     "source": ("connect",),
     "exporter": ("export",),
-    "channel": ("describe", "deliver", "is_transient"),
+    "delivery": ("describe", "deliver", "is_transient"),
     "quality": ("check",),
     "notifier": ("notify",),
+    "security": ("classified_columns", "tag_columns", "tag_tables", "protect", "check_access"),
 }
+GOVERNANCE = "governance"  # the plugin of the kind security the loaders and the deploy ask for
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _VERSION = re.compile(r"^(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}$")
 _KEYS = {"name", "version", "kind", "requires", "libraries", "settings", "config"}
@@ -68,11 +73,21 @@ class Manifest:
         return f"{self.version}+{pinned[0]}" if len(pinned) == 1 else self.version
 
 
+def plugin_folder(plugins, name):
+    """The folder <kind>/<name> of a plugin in the folder plugins."""
+    found = [folder for folder in (Path(plugins, kind, name) for kind in KINDS) if (folder / "plugin.json").is_file()]
+    if not found:
+        raise PluginError(f"Plugin {name!r} has no {Path(plugins, '<kind>', name, 'plugin.json')}; "
+                          f"<kind> is one of {', '.join(KINDS)}")
+    if len(found) > 1:
+        raise PluginError(f"Plugin {name!r} is in several folders, its name must be unique: "
+                          f"{', '.join(map(str, found))}")
+    return found[0]
+
+
 def read_manifest(folder):
-    """The checked plugin.json of a plugin folder."""
+    """The checked plugin.json of a plugin folder, <kind>/<name>."""
     path = Path(folder) / "plugin.json"
-    if not path.is_file():
-        raise PluginError(f"Plugin {Path(folder).name!r} has no {path}")
     data = json.loads(path.read_text(encoding="utf-8"))
     missing = [key for key in ("name", "version", "kind") if not data.get(key)]
     unknown = sorted(set(data) - _KEYS)
@@ -82,6 +97,9 @@ def read_manifest(folder):
         raise PluginError(f"{path}: name {data['name']!r} must be the snake_case name of the folder")
     if data["kind"] not in KINDS:
         raise PluginError(f"{path}: kind {data['kind']!r} must be one of {', '.join(KINDS)}")
+    if data["kind"] != Path(folder).parent.name:
+        raise PluginError(f"{path}: a plugin of kind {data['kind']!r} belongs in the folder {data['kind']}/, "
+                          f"not {Path(folder).parent.name}/")
     if not _VERSION.match(str(data["version"])):
         raise PluginError(f"{path}: version {data['version']!r} must be like 1.0.0; the version of a library belongs "
                           "in libraries")
@@ -171,11 +189,11 @@ def load_plugins(env, root=ROOT, package=PACKAGE):
     """Registry of the plugins switched on in the environment. Every manifest, dependency and setting is checked before
     any plugin code is imported."""
     folder = Path(importlib.import_module(package).__path__[0])
-    manifests = {name: read_manifest(folder / name) for name in enabled_plugins(root, env)}
+    manifests = {name: read_manifest(plugin_folder(folder, name)) for name in enabled_plugins(root, env)}
     ordered = [(manifest, plugin_settings(manifest, root, env)) for manifest in load_order(manifests)]
     registry = Registry()
     for manifest, settings in ordered:
-        module = importlib.import_module(f"{package}.{manifest.name}.plugin")
+        module = importlib.import_module(f"{package}.{manifest.kind}.{manifest.name}.plugin")
         registry.add(manifest, module.create(settings, registry))
         if hasattr(module, "subscribe"):
             module.subscribe(registry.events, settings)
@@ -184,16 +202,32 @@ def load_plugins(env, root=ROOT, package=PACKAGE):
     return registry
 
 
-def plugins_of(connector_config):
-    """Registry of the environment of a connector config a job passes, config/<env>/connectors/<name>.json."""
+def environment_of(connector_config):
+    """The environment of a connector config a job passes, config/<env>/connectors/<name>.json."""
     location = split_path(connector_config)
     if location is None:
         raise PluginError(f"Connector config {connector_config} is not in a folder config/<env>")
-    _, env, _ = location
-    return load_plugins(env)
+    return location[1]
+
+
+def plugins_of(connector_config):
+    """Registry of the environment of a connector config a job passes."""
+    return load_plugins(environment_of(connector_config))
 
 
 def connect_source(name, spark, connector_config, **options):
     """The read function of a source plugin, connected with the connector config a job passes. The plugin must be
     enabled in the environment of that file. options: what its connect takes besides, such as secret."""
     return plugins_of(connector_config).get(name, "source").connect(spark, connector_config, **options)
+
+
+def governance_of(env, root=ROOT):
+    """The plugin that checks and masks personal data, None when the environment has it switched off."""
+    if not env:
+        # Never taken for "switched off": the load would write unchecked data.
+        raise PluginError("No environment (connector_env): whether personal data has to be checked is not known")
+    registry = load_plugins(env, root)
+    if GOVERNANCE not in registry.manifests:
+        log(f"Personal data is not checked and not masked: the plugin {GOVERNANCE!r} is switched off in {env}")
+        return None
+    return registry.get(GOVERNANCE, "security")

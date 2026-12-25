@@ -1,0 +1,10 @@
+{
+  "name": "governance",
+  "version": "1.0.0",
+  "kind": "security",
+  "requires": [],
+  "libraries": [],
+  "settings": {
+    "optional": ["access_policies", "classification"]
+  }
+}

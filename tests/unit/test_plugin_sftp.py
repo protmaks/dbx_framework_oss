@@ -6,7 +6,7 @@ import pytest
 paramiko = pytest.importorskip("paramiko")
 
 from dbx_framework.core.plugins import read_manifest  # noqa: E402
-from dbx_framework.plugins.sftp.plugin import REQUIRED, Sftp  # noqa: E402
+from dbx_framework.plugins.delivery.sftp.plugin import REQUIRED, Sftp  # noqa: E402
 from tests.conftest import ROOT  # noqa: E402
 from tests.unit.test_sftp_upload import server  # noqa: E402,F401 - a fixture
 
@@ -44,7 +44,7 @@ def test_every_sftp_job_installs_the_library_of_the_plugin():
     variables = yaml.safe_load(
         (ROOT / "orchestration" / "_job_clusters" / "sftp_libraries.yml").read_text(encoding="utf-8"))["variables"]
     libraries = variables["sftp_libraries"]["default"]
-    assert libraries == list(read_manifest(ROOT / "dbx_framework" / "plugins" / "sftp").libraries)
+    assert libraries == list(read_manifest(ROOT / "dbx_framework" / "plugins" / "delivery" / "sftp").libraries)
     # The tests run with the version the jobs install.
     assert set(libraries) <= set((ROOT / "requirements-dev.txt").read_text(encoding="utf-8").split())
 

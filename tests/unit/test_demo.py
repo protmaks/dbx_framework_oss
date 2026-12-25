@@ -21,6 +21,7 @@ from pyspark.sql import functions as F  # noqa: E402
 
 from dbx_framework import distribution, distribution_log, models  # noqa: E402
 from dbx_framework.core import layout  # noqa: E402
+from dbx_framework.core.plugins import governance_of  # noqa: E402
 from dbx_framework.ddl import columns as table_files  # noqa: E402
 from dbx_framework.ddl.run_ddl import statements  # noqa: E402
 from dbx_framework.dq.sql import run_dq  # noqa: E402
@@ -125,6 +126,11 @@ def test_the_configs_name_the_tables_and_the_volume_of_the_catalog():
     [ddl] = [path.read_text(encoding="utf-8") for path in layout.schema_files(DEMO) if path.stem == LND.split(".")[0]]
     _, _, _, schema, volume, _ = lnd["landing_path"].split("/")
     assert f"CREATE VOLUME IF NOT EXISTS {schema}.{volume};" in ddl
+
+
+def test_every_column_of_the_contract_is_classified():
+    classified = governance_of("dev", DEMO).classified_columns(BRONZE, DEMO)
+    assert classified == {column["name"] for column in config(BRONZE)["contract"]}
 
 
 def test_the_distribution_names_the_columns_and_the_product_of_its_table():
@@ -359,6 +365,7 @@ CHECKS = {
                              "test_every_load_is_wrapped_by_its_log_tasks"],
     "test_owners.py": ["test_every_job_is_owned_by_the_system_account",
                        "test_jobs_run_as_the_system_account_and_dev_has_one"],
+    "test_plugin_governance.py": ["test_every_loaded_bronze_table_is_classified"],
     "test_plugins.py": ["test_shipped_plugins_load_in_every_environment"],
     "test_product_lineage.py": ["test_every_gold_schema_has_a_product",
                                 "test_distributed_tables_belong_to_the_product_of_the_distribution"],
@@ -384,6 +391,33 @@ def test_the_checks_read_the_files_of_the_example(demo_project, tmp_path):
     done = run_project_checks(project, {name: CHECKS[name] for name in ("test_columns.py", "test_models.py")})
     assert done.returncode == 1, done.stdout + done.stderr
     assert "post_daily.sql" in done.stdout and "linkedin_post" in done.stdout, done.stdout
+
+
+COLUMN_C = '{"name": "column_c", "status": "not_personal"}'
+
+
+@pytest.mark.parametrize("suffix, old, new, problem", [
+    (".pii.json", None, None, "no .pii.json file, run python -m dbx_framework.governance.pii_file"),
+    (".pii.json", COLUMN_C, COLUMN_C.replace("column_c", "column_d"), "['column_c'] are not in its .pii.json file"),
+    (".pii.json", COLUMN_C, COLUMN_C.replace("not_personal", "NEW"), "the load needs ['column_c']"),
+    (".sql", f"ALTER TABLE {BRONZE} ALTER COLUMN\n",
+     f"ALTER TABLE {BRONZE} ALTER COLUMN column_c SET TAGS ('pii' = 'none');\n\nALTER TABLE {BRONZE} ALTER COLUMN\n",
+     "the tag pii of ['column_c'] is set in the table file too"),
+    # In the list, but not of the contract: the load does not need it, so it may wait for the data owner.
+    (".pii.json", COLUMN_C, f'{COLUMN_C},\n    {{"name": "column_d", "status": "NEW"}}', None),
+])
+def test_a_pull_request_shows_what_the_data_owner_has_to_decide(demo_project, tmp_path, suffix, old, new, problem):
+    project = shutil.copytree(demo_project, tmp_path / "project")
+    path = layout.object_file(BRONZE, project, suffix)
+    if old is None:
+        path.unlink()
+    else:
+        text = path.read_text(encoding="utf-8")
+        assert text.count(old) == 1
+        path.write_text(text.replace(old, new), encoding="utf-8")
+    done = run_project_checks(project, {"test_plugin_governance.py": CHECKS["test_plugin_governance.py"]})
+    assert done.returncode == (1 if problem else 0), done.stdout + done.stderr
+    assert problem is None or f"{BRONZE}: {problem}" in done.stdout, done.stdout
 
 
 def texts(node, key=None):
@@ -463,7 +497,7 @@ def test_the_tasks_of_a_job_name_each_other_and_its_parameters(bundle):
 
 
 def test_the_jobs_install_the_library_of_the_excel_plugin(demo_project, bundle):
-    plugin = json.loads((demo_project / "dbx_framework/plugins/excel_export/plugin.json").read_text(encoding="utf-8"))
+    plugin = json.loads((demo_project / "dbx_framework/plugins/exporter/excel_export/plugin.json").read_text(encoding="utf-8"))
     installed = {path.name.split(".")[0]: text for path, job in bundle[1].items() for key, text in texts(job)
                  if key == "dependencies"}
     assert set(installed) == {"linkedin__post_analytics__src_lnd_bronze_silver",

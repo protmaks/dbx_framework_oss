@@ -1,0 +1,39 @@
+resources:
+  jobs:
+    dbx_framework__pii_review:
+      name: "_dbx_framework - [pii_review]"
+      tags:
+        type: framework
+        entity: pii_review
+        layers: lnd,bronze,silver,gold
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      # Owner: the system account of the target (databricks.yml, owner_service_principal); in uat/prd jobs also run as it (run_as in databricks.yml).
+      permissions:
+        - service_principal_name: ${var.owner_service_principal}
+          level: IS_OWNER
+      email_notifications:
+        on_failure: ${var.failure_emails}
+      # Fails with the columns where Data Classification found personal data and which have no tag pii
+      # (dbx_framework/governance/classification.py); without classification in governance.json it does nothing. After the
+      # morning loads: a new column is read by Databricks within a day. The run identity needs SELECT on
+      # system.data_classification.results.
+      schedule:
+        quartz_cron_expression: "0 0 10 * * ?"
+        timezone_id: ${var.dq_timezone}
+        pause_status: ${var.schedule_pause_status}
+      # Serverless: the system table can be read on serverless only.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "3"
+      tasks:
+        - task_key: pii_review
+          environment_key: default
+          spark_python_task:
+            python_file: ../../dbx_framework/governance/classification.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --connector-env
+              - ${var.connector_env}

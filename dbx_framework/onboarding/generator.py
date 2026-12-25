@@ -158,11 +158,15 @@ def missing_in_project(book, root):
 
 
 def leftovers(source, files, root):
-    """Files of the source of the kinds the generator makes that no row makes: a removed row, a draft, other layers."""
+    """Files of the source of the kinds the generator makes that no row makes: a removed row, a draft, other layers.
+
+    <table>.pii.json is not one of them: it holds the decisions of the data owner.
+    """
     folders = schema_folders(source, root)
     kinds = (f"{folders['lnd']}/*/*.json", f"{folders['bronze']}/*/*.json", f"dq/bronze_{source}/*/dqx.json",
              f"orchestration/src/{source}/*.job.yml", f"orchestration/dq/bronze/{source}/*.job.yml")
-    found = {path.relative_to(root).as_posix() for kind in kinds for path in root.glob(kind)}
+    found = {path.relative_to(root).as_posix() for kind in kinds for path in root.glob(kind)
+             if not path.name.endswith(".pii.json")}
     return sorted(found - set(files))
 
 

@@ -11,7 +11,7 @@ pytest.importorskip("pyspark")
 from dbx_framework.connections import snowflake_connection  # noqa: E402
 from dbx_framework.core import plugins  # noqa: E402
 from dbx_framework.core.plugins import PluginError, Registry, load_plugins  # noqa: E402
-from dbx_framework.plugins.snowflake.plugin import Snowflake  # noqa: E402
+from dbx_framework.plugins.source.snowflake.plugin import Snowflake  # noqa: E402
 from tests.conftest import ROOT  # noqa: E402
 
 

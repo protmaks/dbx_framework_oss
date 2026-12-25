@@ -50,12 +50,14 @@ def site(tmp_path, monkeypatch):
     package = tmp_path / "drop_plugins"
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
-    for name in ("excel_export", "volume"):
+    for name in ("exporter/excel_export", "delivery/volume"):
+        (package / name).parent.mkdir()
         (package / name).symlink_to(ROOT / "dbx_framework" / "plugins" / name)
-    (package / "drop").mkdir()
-    (package / "drop" / "plugin.py").write_text(DROP, encoding="utf-8")
-    (package / "drop" / "plugin.json").write_text(json.dumps({
-        "name": "drop", "version": "1.0.0", "kind": "channel", "config": ["box", "subject", "body"]}), encoding="utf-8")
+    drop = package / "delivery" / "drop"
+    drop.mkdir()
+    (drop / "plugin.py").write_text(DROP, encoding="utf-8")
+    (drop / "plugin.json").write_text(json.dumps({
+        "name": "drop", "version": "1.0.0", "kind": "delivery", "config": ["box", "subject", "body"]}), encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
 
     def write(path, data):
@@ -75,7 +77,7 @@ def site(tmp_path, monkeypatch):
     configure()
     registries = {env: load_plugins(env, root=tmp_path, package="drop_plugins") for env in ("dev", "prd")}
     yield SimpleNamespace(root=tmp_path, configure=configure, write=write, registries=registries,
-                          drop=registries["dev"].get("drop", "channel"),
+                          drop=registries["dev"].get("drop", "delivery"),
                           load=lambda env="dev": load_distribution(
                               tmp_path / CONFIG_PATH, env, registries[env], root=tmp_path))
     for name in [m for m in sys.modules if m.split(".")[0] == "drop_plugins"]:
@@ -382,7 +384,7 @@ def test_a_shipped_job_fits_the_notebook_and_its_config(job_key, params, env):
     if config.get("to") == []:
         filled["to"] = ["test@example.com"]
     filled = distribution.message(filled, date=NOW, report_date=NOW.date(), rows=0)
-    columns = registry.get(config["type"], "channel").describe(filled)
+    columns = registry.get(config["type"], "delivery").describe(filled)
     if config["type"] == "sftp":
         assert columns == {"sftp_host": filled["host"], "remote_path": filled["remote_dir"]}
     config["file_name"].format(date=NOW)

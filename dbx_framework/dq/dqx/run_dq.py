@@ -25,7 +25,7 @@ from dbx_framework.dq.runner import ERROR, ISSUE_SAMPLE, LOADER, WARN, outcome  
 from dbx_framework.loads import cli  # noqa: E402
 
 
-# The plugin of this job (dbx_framework/plugins/dqx) and its dq_type in _dq_results and _dq_issues.
+# The plugin of this job (dbx_framework/plugins/quality/dqx) and its dq_type in _dq_results and _dq_issues.
 PLUGIN = "dqx"
 DQX = "DQX"
 # Names of the DQX result columns (ExtraParams.result_column_names).

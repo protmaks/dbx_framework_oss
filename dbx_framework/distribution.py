@@ -99,7 +99,7 @@ def run(spark, catalog, env, config_path, *, secret, delivery_mode=VOLUME, volum
     registry = registry or load_plugins(env, root)
     config = load_distribution(Path(root) / config_path, env, registry, root=root)
     check_delivery_mode(delivery_mode, config["type"], env, root)
-    channel, exporter = registry.get(delivery_mode, "channel"), registry.get(EXPORTER, "exporter")
+    channel, exporter = registry.get(delivery_mode, "delivery"), registry.get(EXPORTER, "exporter")
     # The file name, the message and the day of the run follow the time of the recipient.
     now = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(config["timezone"]))
     config["volume_folder"] = volume_folder or config.get("volume_folder")

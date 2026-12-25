@@ -1,6 +1,6 @@
 # sftp
 
-Uploads a file to an SFTP server. Kind: `channel`. It does not depend on how the file was made.
+Uploads a file to an SFTP server. Kind: `delivery`. It does not depend on how the file was made.
 
 ## Settings
 
@@ -22,7 +22,7 @@ recipient before it goes to the secret scope.
 ```python
 from dbx_framework.core.plugins import load_plugins
 
-channel = load_plugins("dev").get("sftp", "channel")
+channel = load_plugins("dev").get("sftp", "delivery")
 channel.deliver(
     "/tmp/daily_sales.csv",
     {

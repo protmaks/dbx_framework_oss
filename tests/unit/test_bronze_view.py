@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from dbx_framework.core.layout import object_file, schema_dirs
+from dbx_framework.core.layout import object_file, object_files, schema_dirs
 from tests.conftest import ROOT, job_tasks
 
 
@@ -17,7 +17,8 @@ def read(path):
 
 
 def test_every_bronze_config_agrees_with_its_lnd_config():
-    paths = list((ROOT / "catalog").glob("*/bronze_*/*/*.json"))
+    # <table>.json only: the folder also holds <table>.pii.json.
+    paths = [path for path in object_files(ROOT, ".json") if path.parent.parent.name.startswith("bronze_")]
     assert paths
     for path in paths:
         bronze = read(path)

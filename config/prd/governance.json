@@ -1,0 +1,8 @@
+{
+  "access_policies": {
+    "full_access": [],
+    "pii_readers": ["pii_readers"],
+    "all_rows_readers": [],
+    "row_scopes": {}
+  }
+}

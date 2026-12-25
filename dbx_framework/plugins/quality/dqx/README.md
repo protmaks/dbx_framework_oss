@@ -5,9 +5,9 @@ Checks a Bronze SCD2 table against its source with DQX rules. Kind: `quality`.
 ## Settings
 
 The plugin has no settings of its own. The rules of a table are in `dq/bronze_<source>/<table>/dqx.json`
-([dq/README.md](../../../dq/README.md)).
+([dq/README.md](../../../../dq/README.md)).
 
-It loads without the [`snowflake`](../snowflake/README.md) plugin, but a check reads the source through it: with
+It loads without the [`snowflake`](../../source/snowflake/README.md) plugin, but a check reads the source through it: with
 `snowflake` switched off the check fails.
 
 ## Use
@@ -25,4 +25,4 @@ outcomes, failed = plugins_of(args.connector_config).get("dqx", "quality").check
 - `check` writes `_dq_results` and `_dq_issues` and returns the outcomes and the failed rules, `{name: status}`.
 - When rules failed, the job sends the event `check_failed` with `table`, `failed`, `catalog` and `run_id`, and fails.
 
-The rules and the engine are in [`dbx_framework/dq/dqx`](../../dq/dqx/README.md).
+The rules and the engine are in [`dbx_framework/dq/dqx`](../../../dq/dqx/README.md).

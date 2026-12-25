@@ -73,6 +73,7 @@ files, the `catalog` widget in notebooks, `${var.catalog}` in jobs.
 catalog/<layer_folder>/<schema>/<schema>.sql                     schema DDL
 catalog/01_landing/lnd_<source>/<table>/<table>.json             Landing load config
 catalog/02_bronze/bronze_<source>/<table>/<table>.json           Bronze config
+catalog/02_bronze/bronze_<source>/<table>/<table>.pii.json       which columns are personal data (see Personal data)
 catalog/02_bronze/bronze_<source>/bronze_<source>__<group>.py    notebook shared by a group of Bronze tables
 catalog/03_silver/silver_<domain>/<entity>/<entity>.py           Silver model notebook (MODEL_SQL)
 catalog/04_gold/gold_<domain>/<entity>/<entity>.py               Gold notebook
@@ -84,9 +85,12 @@ orchestration/<group>/.../<job_key>.job.yml                      jobs (see below
 orchestration/_job_clusters/<cluster>.yml                        cluster specs as bundle variables
 dbx_framework/                                                   framework code (loaders, DQ, models, logging)
 dbx_framework/core/                                              settings, plugin registry, events, folders of catalog/
-dbx_framework/plugins/<name>/                                    one plugin: plugin.json, plugin.py (docs/dbx_framework/plugins.md)
+dbx_framework/governance/                                        personal data: decisions of the data owners, tags, policies
+dbx_framework/plugins/<kind>/<name>/                             one plugin: plugin.json, plugin.py (docs/dbx_framework/plugins.md);
+                                                                 <kind>: source, exporter, delivery, quality, notifier, security
 config/<dev|uat|prd>/<name>.json                                 settings of the environment (dbx_framework/core/settings.py):
-                                                                 connectors/<connector>.json, distributions/<name>.json, email.json
+                                                                 connectors/<connector>.json, distributions/<name>.json, email.json,
+                                                                 governance.json
 config/base/<name>.json                                          settings that do not depend on the environment; never a server,
                                                                  account, secret name or recipient, even when the values are equal
 ```
@@ -230,6 +234,24 @@ Files and emails are never sent by the build job: each delivery has its own `dis
   that names the columns without comments; `dbx_framework/models.py` applies it with the descriptions of `<entity>.sql`
   (`materialization`: `view` or `table`).
 
+## Personal data
+
+See `docs/dbx_framework/governance.md`. Short version:
+- Bronze: the data owner decides once per column, in `<table>.pii.json` next to the config (`owner`, `approved_on`, and for
+  every column `status`: `NEW`, `not_personal`, `personal_<kind>`). The loads leave a `NEW` column in Landing. The file sets
+  the tag `pii`, so never set it in the table file of a Bronze table.
+- Make and complete these files with `python -m dbx_framework.governance.pii_file` only. Never choose a status yourself:
+  leave the new lines `NEW` and ask for the decision of the data owner.
+- Landing, Silver and Gold: a column with personal data gets `SET TAGS ('pii' = '<kind>')` in its table file, in every table
+  that stores it: `email`, `phone`, `name`, `address`, `national_id`, `other`; `none` when it only looks like it. Views get
+  no tag.
+- The column that decides who sees a row gets the tag `row_scope`.
+- Never write a policy, a mask or a filter by hand: `dbx_framework/governance/policies.py` makes them from the tags and
+  `config/<env>/governance.json`.
+- It is the plugin `governance`, switched in `plugins.json`. Ask for it with `governance_of(env)`, which returns `None`
+  when it is off; never import `dbx_framework.governance` outside the plugin.
+- Every Bronze job passes the environment: `--connector-env` for `table_to_table`, `connector_env` for a notebook.
+
 ## Data quality
 
 See `dq/README.md`. Short version:
@@ -265,10 +287,11 @@ of its own, so the table and the job are named without `<src_schema>__`: `lnd_<s
    Each file lands in `<landing_path>/export_date=YYYY-MM-DD/`. Parquet files are loaded by `volume_to_table` from
    `<landing_path>/ingestion_date=YYYY-MM-DD/hour=HH/`, without `columns`.
 3. `catalog/02_bronze/bronze_<source>/<table>/<table>.json`: `"loader": "table_to_table"`, `source_table`, `target_table`
-   and `contract`, the columns Bronze accepts; next to it the table file (managed). Bronze only adds rows, there is no SCD2
-   and no DQX: the Silver model takes the newest file.
+   and `contract`, the columns Bronze accepts; next to it the table file (managed) and, with the plugin `governance`,
+   `<table>.pii.json` (see Personal data). Bronze only adds rows, there is no SCD2 and no DQX: the Silver model takes the
+   newest file.
 4. `orchestration/src/<source>/<source>__<table>__src_<layers>.job.yml`: the log tasks pass `--loader` and `--dataset` for both
-   loaders. The serverless environment names `openpyxl` in the version of `dbx_framework/plugins/excel_export/plugin.json`.
+   loaders, and `table_to_table` gets `--connector-env ${var.connector_env}`. The serverless environment names `openpyxl` in the version of `dbx_framework/plugins/exporter/excel_export/plugin.json`.
 5. Run `pytest` and `databricks bundle validate -t <dev target>`.
 
 ## General rules

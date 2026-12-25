@@ -1,6 +1,7 @@
 {
   "enabled": {
     "excel_export": true,
+    "governance": true,
     "volume": true
   }
 }
